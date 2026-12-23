@@ -21,5 +21,5 @@ test('accepts Shorts and embed URLs', () => {
 test('rejects arbitrary domains and non-HTTPS links', () => {
   assert.equal(parseYouTubeVideoUrl('https://youtube.com.evil.example/watch?v=l5CpJHVFqaE'), null);
   assert.equal(parseYouTubeVideoUrl('http://youtu.be/l5CpJHVFqaE'), null);
-  assert.equal(parseYouTubeVideoUrl('https://youtu.be/invalid'), null);
+  assert.equal(parseYouTubeVideoUrl('https://youtu.be/nope1'), null);
 });
