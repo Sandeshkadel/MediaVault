@@ -16,6 +16,13 @@ function escapeHTML(value) {
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   }[c]));
 }
+function normalizeInput(raw) {
+  let value = String(raw || '').trim();
+  if (!value) return '';
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) value = 'https://' + value.replace(/^\/+/, '');
+  return value;
+}
+
 function detectPlatform(raw) {
   try {
     const host = new URL(raw).hostname.toLowerCase().replace(/^www\./, '');
@@ -176,7 +183,7 @@ function renderResult(info) {
 }
 async function analyze(raw) {
   clearError();
-  const candidate = raw.trim();
+  const candidate = normalizeInput(raw);
   if (!candidate) { showError('Paste a media URL to continue.'); $('media-url').focus(); return; }
   let parsed;
   try { parsed = new URL(candidate); } catch { showError('Enter a complete, valid HTTPS URL.'); return; }
@@ -404,7 +411,7 @@ function init() {
     $('mobile-nav').classList.remove('is-open');
     $('mobile-menu').setAttribute('aria-expanded','false');
     if ($('media-url').value.trim()) {
-      const shortcut = resolveMvShortcut($('media-url').value);
+      const shortcut = resolveMvShortcut(normalizeInput($('media-url').value));
       const platform = shortcut?.platform || detectPlatform($('media-url').value);
       if (button.dataset.platform === 'all' || platform === button.dataset.platform) analyze($('media-url').value);
     }

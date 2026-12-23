@@ -262,6 +262,11 @@ def health() -> dict:
     }
 
 
+@app.get("/api/health")
+def api_health() -> dict:
+    return health()
+
+
 @app.post("/api/info")
 def get_media_info(payload: LinkRequest):
     media_url = validate_public_url(payload.url)
