@@ -25,6 +25,12 @@ test('bare MV host shorthand is accepted by the input resolver', () => {
   assert.equal(result.platform,'YouTube');
   assert.equal(new URL(result.url).searchParams.get('v'),'l5CpJHVFqaE');
 });
+test('www.mvyoutube.com is normalized to the branded MV host', () => {
+  const result = resolveMvShortcut('https://www.mvyoutube.com/ulRCDLAMybI');
+  assert.equal(result.platform,'YouTube');
+  assert.equal(result.type,'branded-domain');
+  assert.equal(new URL(result.url).searchParams.get('v'),'ulRCDLAMybI');
+});
 test('unknown hosts and insecure links are not shortcuts', () => {
   assert.equal(resolveMvShortcut('https://example.com/video'),null);
   assert.equal(resolveMvShortcut('http://mvyoutube.com/abcdef'),null);
