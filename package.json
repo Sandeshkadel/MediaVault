@@ -1,24 +1,14 @@
 {
   "name": "mediavault",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite --host 0.0.0.0",
+    "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview --host 0.0.0.0",
-    "typecheck": "tsc --noEmit --jsx react-jsx --moduleResolution bundler --module esnext --target es2022 src/main.tsx src/App.tsx"
-  },
-  "dependencies": {
-    "@vitejs/plugin-react": "^5.0.0",
-    "lucide-react": "^0.468.0",
-    "react": "^19.1.0",
-    "react-dom": "^19.1.0",
-    "vite": "^7.0.0"
+    "preview": "vite preview --host 0.0.0.0"
   },
   "devDependencies": {
-    "@types/react": "^19.1.0",
-    "@types/react-dom": "^19.1.0",
-    "typescript": "^5.9.0"
+    "vite": "^7.0.0"
   }
 }

@@ -34,7 +34,7 @@ origins = [item.strip() for item in os.getenv("FRONTEND_ORIGINS", "").split(",")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
-    allow_origin_regex=r"https://([a-z0-9-]+\.)?vercel\.app" if os.getenv("ALLOW_VERCEL_PREVIEWS", "true").lower() == "true" else None,
+    allow_origin_regex=r"https://([a-z0-9-]+\.)?vercel\.app" if os.getenv("ALLOW_VERCEL_PREVIEWS", "false").lower() == "true" else None,
     allow_credentials=False,
     allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["Content-Type"],
@@ -87,15 +87,14 @@ def safe_filename(value: str) -> str:
 
 @app.get("/health")
 def health() -> dict:
-    return {"status": "ok", "service": APP_NAME, "version": "1.0.0"}
+    return {"status": "ok", "service": APP_NAME, "version": "1.1.0"}
 
 
 @app.post("/api/info")
 def get_media_info(payload: LinkRequest) -> dict:
     media_url = validate_public_url(payload.url)
-    options = base_options()
     try:
-        with yt_dlp.YoutubeDL(options) as downloader:
+        with yt_dlp.YoutubeDL(base_options()) as downloader:
             info = downloader.extract_info(media_url, download=False)
     except yt_dlp.utils.DownloadError as exc:
         message = str(exc).split(";", 1)[0]
@@ -131,6 +130,8 @@ def get_media_info(payload: LinkRequest) -> dict:
         "uploader": str(info.get("uploader") or info.get("channel") or "")[:120],
         "duration": info.get("duration"),
         "thumbnail": info.get("thumbnail"),
+        "width": info.get("width"),
+        "height": info.get("height"),
         "webpage_url": info.get("webpage_url") or media_url,
         "formats": formats[:30],
     }

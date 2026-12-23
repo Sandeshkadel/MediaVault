@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#FFFFFF">
+  <meta name="description" content="MediaVault helps you analyze supported media links and save content you own or have permission to download.">
+  <meta property="og:title" content="MediaVault — Multi-platform media tools">
+  <meta property="og:description" content="Analyze a media link, review available formats and save permitted content.">
+  <title>MediaVault — Video & Audio Downloader</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/mediavault.svg">
+  <link rel="stylesheet" href="/css/style.css">
+  <script type="module" src="/js/app.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="/" aria-label="MediaVault home">
+        <span class="brand-symbol" aria-hidden="true"><span></span><span></span><span></span></span>
+        <span class="brand-word">Media<span>Vault</span><b>.</b></span>
+      </a>
+      <nav class="platform-nav" aria-label="Platform navigation">
+        <button class="nav-platform is-active" type="button" data-platform="all">All platforms</button>
+        <button class="nav-platform" type="button" data-platform="YouTube">YouTube</button>
+        <button class="nav-platform" type="button" data-platform="Facebook">Facebook</button>
+        <button class="nav-platform" type="button" data-platform="Instagram">Instagram</button>
+        <button class="nav-platform" type="button" data-platform="TikTok">TikTok</button>
+      </nav>
+      <div class="header-right">
+        <a class="header-link" href="#how-to">How to</a>
+        <a class="header-install" href="#desktop">Install <span aria-hidden="true">↗</span></a>
+        <button class="mobile-menu" id="mobile-menu" aria-label="Open navigation" aria-expanded="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+      </div>
+    </div>
+    <nav class="mobile-nav" id="mobile-nav" aria-label="Mobile navigation">
+      <button type="button" data-platform="all">All platforms</button>
+      <button type="button" data-platform="YouTube">YouTube</button>
+      <button type="button" data-platform="Facebook">Facebook</button>
+      <button type="button" data-platform="Instagram">Instagram</button>
+      <button type="button" data-platform="TikTok">TikTok</button>
+      <a href="#how-to">How to</a>
+      <a href="#desktop">Install</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="main-area">
+      <div class="breadcrumbs"><a href="/">Home</a><span>/</span><span id="breadcrumb-current">Video downloader</span></div>
+
+      <div class="intro">
+        <div class="eyebrow"><span class="eyebrow-line"></span> MULTI-PLATFORM MEDIA TOOLS</div>
+        <h1 id="page-title">Video Downloader</h1>
+        <p class="intro-copy">Analyze a supported media link, choose the available format and quality, and save content you have permission to download.</p>
+      </div>
+
+      <section class="downloader-panel" aria-labelledby="downloader-title">
+        <div class="panel-heading">
+          <div class="panel-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l3-3A5 5 0 0 0 13 2.93l-1.72 1.72"/><path d="M14 11a5 5 0 0 0-7.07 0l-3 3A5 5 0 0 0 11 21.07l1.72-1.72"/></svg></div>
+          <div><h2 id="downloader-title">Paste your media link</h2><p>Use a public link from a supported platform.</p></div>
+        </div>
+
+        <form id="analyze-form" novalidate>
+          <label class="sr-only" for="media-url">Media URL</label>
+          <div class="url-entry" id="url-entry">
+            <svg class="url-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l3-3A5 5 0 0 0 13 2.93l-1.72 1.72"/><path d="M14 11a5 5 0 0 0-7.07 0l-3 3A5 5 0 0 0 11 21.07l1.72-1.72"/></svg>
+            <input id="media-url" type="url" inputmode="url" autocomplete="url" placeholder="Paste your video or audio URL here" aria-describedby="url-hint">
+            <button class="clear-url" id="clear-url" type="button" aria-label="Clear URL" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+            </button>
+            <button class="paste-url" id="paste-url" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="3" width="12" height="16" rx="2"/><path d="M16 3V2H6a2 2 0 0 0-2 2v13h4"/></svg><span>Paste</span></button>
+          </div>
+          <p class="url-hint" id="url-hint"><span class="status-dot"></span><span id="platform-hint">Supports links from configured public media platforms.</span></p>
+          <button class="analyze-button" id="analyze-button" type="submit">
+            <span class="button-label">Analyze link</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+          </button>
+        </form>
+
+        <div class="terms-note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z"/><path d="m9 12 2 2 4-4"/></svg><span>Only download media you own or are authorized to save. <a href="#responsible-use">Terms &amp; responsible use</a></span></div>
+        <a class="how-link" href="#how-to">How to use MediaVault <span aria-hidden="true">↓</span></a>
+        <div class="form-error" id="form-error" role="alert" hidden></div>
+      </section>
+
+      <div class="ad-slot ad-top" aria-label="Advertisement placement reserved">
+        <span class="ad-label">ADVERTISEMENT</span>
+        <span class="ad-message">Reserved advertising space</span>
+      </div>
+
+      <section class="result-card" id="result-card" aria-live="polite" hidden>
+        <div class="result-heading">
+          <div><span class="section-label">MEDIA DETAILS</span><h2>Your media is ready to review</h2></div>
+          <span class="result-status"><span class="status-dot"></span> Analyzed</span>
+        </div>
+        <div class="media-preview">
+          <div class="thumbnail-wrap" id="thumbnail-wrap">
+            <img id="media-thumbnail" alt="Media thumbnail">
+            <div class="thumbnail-empty" id="thumbnail-empty"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m8 14 3-3 5 5M14 9h.01"/></svg><span>Preview unavailable</span></div>
+            <span class="duration-badge" id="media-duration"></span>
+          </div>
+          <div class="media-meta">
+            <span class="platform-badge" id="media-platform">Media</span>
+            <h3 id="media-title">Media title</h3>
+            <div class="meta-line"><span id="media-creator">Creator unavailable</span><span class="meta-separator"></span><span id="media-dimensions">Quality varies by source</span></div>
+            <p class="media-source" id="media-source"></p>
+          </div>
+        </div>
+
+        <div class="selection-area">
+          <div class="selection-title"><h3>Choose your download</h3><span>Options reflect source availability</span></div>
+          <div class="media-type-tabs" role="tablist" aria-label="Media type">
+            <button type="button" class="media-type-tab is-selected" data-type="video" role="tab" aria-selected="true"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="13" height="14" rx="2"/><path d="m16 10 5-3v10l-5-3"/></svg>Video</button>
+            <button type="button" class="media-type-tab" data-type="audio" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>Audio</button>
+          </div>
+          <div class="select-grid">
+            <div class="field-group"><label for="format-select">Format</label><div class="select-wrap"><select id="format-select"></select><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></div><small id="format-help">Compatible output format</small></div>
+            <div class="field-group"><label for="quality-select">Quality</label><div class="select-wrap"><select id="quality-select"></select><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></div><small id="quality-help">Best available by default</small></div>
+            <div class="estimate-box"><span>Estimated file size</span><strong id="estimated-size">Not available</strong><small id="estimate-note">Approximate when source size is supplied</small></div>
+          </div>
+          <div class="download-area">
+            <label class="permission-check"><input type="checkbox" id="permission-check"><span>I own this media or have permission to download it.</span></label>
+            <button class="download-button" id="download-button" type="button" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5"/><path d="M5 17v3h14v-3"/></svg><span>Download to device</span><svg class="download-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
+            <div class="download-progress" id="download-progress" hidden>
+              <div class="progress-heading"><span id="progress-label">Preparing your file…</span><strong id="progress-value">—</strong></div>
+              <div class="progress-track"><span id="progress-fill"></span></div>
+              <div class="progress-details"><span id="progress-bytes">Waiting for file transfer</span><span id="progress-speed"></span></div>
+            </div>
+            <p class="download-note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z"/><path d="m9 12 2 2 4-4"/></svg>MediaVault does not ask for your social account password.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="how-section content-section" id="how-to">
+        <div class="section-heading"><span class="section-label">SIMPLE BY DESIGN</span><h2>How to use MediaVault</h2><p>Three simple steps to review a link and save permitted content.</p></div>
+        <div class="how-grid">
+          <article class="how-step"><span class="step-index">01</span><div class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l3-3A5 5 0 0 0 13 2.93l-1.72 1.72"/><path d="M14 11a5 5 0 0 0-7.07 0l-3 3A5 5 0 0 0 11 21.07l1.72-1.72"/></svg></div><h3>Copy a media link</h3><p>Copy the full URL of a public media item from a supported service.</p></article>
+          <article class="how-step"><span class="step-index">02</span><div class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4M11 8v6m-3-3h6"/></svg></div><h3>Analyze and choose</h3><p>Review the real metadata, then select an available media type and quality.</p></article>
+          <article class="how-step"><span class="step-index">03</span><div class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5"/><path d="M5 17v3h14v-3"/></svg></div><h3>Save your file</h3><p>Confirm your rights and download using the source's permitted method.</p></article>
+        </div>
+        <div class="shortcut-info">
+          <div><span class="section-label">MV SHORTCUTS</span><h3>Open MediaVault from a platform link</h3><p>MV-prefixed domains are planned as a faster way to open the analyzer. Each shortcut must be registered, owned and configured with HTTPS before it can be used.</p></div>
+          <div class="shortcut-status"><span class="status-pip"></span><div><strong>Domain shortcuts not active</strong><small>Use the URL field above until verified domains are configured.</small></div></div>
+        </div>
+        <div class="ad-slot ad-content" aria-label="Advertisement placement reserved"><span class="ad-label">ADVERTISEMENT</span><span class="ad-message">Reserved advertising space</span></div>
+      </section>
+
+      <section class="faq-section content-section" id="faq">
+        <div class="section-heading"><span class="section-label">HELP &amp; INFORMATION</span><h2>Frequently asked questions</h2><p>What to expect when using MediaVault.</p></div>
+        <div class="faq-list">
+          <details><summary>Which platforms are supported?<span></span></summary><p>The service currently accepts links from a configured public-media allowlist. Actual extraction depends on the source, region, platform policy and available public media. Platform recognition does not guarantee download availability.</p></details>
+          <details><summary>Can I download in 1080p or 4K?<span></span></summary><p>Only qualities genuinely exposed by the source and supported by the worker are offered. The current worker supports best available, 1080p, 720p and 480p video presets. Higher resolutions may be available only through a future compatible implementation.</p></details>
+          <details><summary>Can I save audio as MP3?<span></span></summary><p>MP3 extraction is available when the media source permits it and the processing worker has FFmpeg installed. Converting a low-quality source to a higher bitrate does not improve its original quality.</p></details>
+          <details><summary>Where is my file saved?</summary><p>In the browser, the file is saved through your browser's normal download process. A dedicated Windows application with a selectable download folder is a separate planned component.</p></details>
+          <details><summary>Why is a media link unavailable?</summary><p>A source may block downloads, require authorization, restrict access by region, or provide no compatible downloadable format. MediaVault does not bypass private-account controls, DRM, paywalls or login restrictions.</p></details>
+          <details><summary>How do MV domain shortcuts work?</summary><p>A configured shortcut replaces a platform hostname with an owned MediaVault hostname and redirects to the analyzer while preserving the original path and query string. Proposed domains are not active until registered and verified.</p></details>
+          <details><summary>Is MediaVault free?</summary><p>The current web interface is available without an account. Infrastructure, provider availability and future desktop distribution may have separate operational requirements.</p></details>
+        </div>
+        <div class="ad-slot ad-bottom" aria-label="Advertisement placement reserved"><span class="ad-label">ADVERTISEMENT</span><span class="ad-message">Reserved advertising space</span></div>
+      </section>
+
+      <section class="desktop-section" id="desktop">
+        <div class="desktop-inner"><div class="desktop-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></svg></div><div><span class="section-label">WINDOWS APP</span><h2>MediaVault for desktop</h2><p>A local Windows application with direct-to-folder downloads and download history is part of the product plan. The installer is not available yet.</p></div><span class="coming-soon">Coming later</span></div>
+      </section>
+
+      <section class="responsible-section content-section" id="responsible-use">
+        <div class="responsible-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z"/><path d="m9 12 2 2 4-4"/></svg></div><div><span class="section-label">RESPONSIBLE USE</span><h2>Respect creators and platform rules.</h2><p>Use MediaVault only for media you created, own, or are authorized to save, including public-domain and appropriately licensed works. Respect creator download settings, copyright, privacy and platform terms. Never attempt to bypass DRM, private-account restrictions, paywalls or authentication.</p></div>
+      </section>
+    </section>
+  </main>
+
+  <footer class="site-footer"><div class="footer-inner"><a class="brand footer-brand" href="/"><span class="brand-symbol" aria-hidden="true"><span></span><span></span><span></span></span><span class="brand-word">Media<span>Vault</span><b>.</b></span></a><p>Simple tools for media you have the right to keep.</p><div class="footer-links"><a href="#how-to">How to</a><a href="#faq">FAQs</a><a href="#responsible-use">Responsible use</a><a href="https://github.com/Sandeshkadel/MediaVault" target="_blank" rel="noopener noreferrer">GitHub</a></div><small>© <span id="year"></span> MediaVault</small></div></footer>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
