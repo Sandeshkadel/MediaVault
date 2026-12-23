@@ -387,8 +387,9 @@ function init() {
     const value = $('media-url').value;
     $('clear-url').hidden = !value;
     clearError();
-    const shortcut = resolveMvShortcut(value);
-    const platform = shortcut?.platform || detectPlatform(value);
+    const normalized = normalizeInput(value);
+    const shortcut = resolveMvShortcut(normalized);
+    const platform = shortcut?.platform || detectPlatform(normalized);
     $('platform-hint').textContent = platform ? (shortcut ? 'MV shortcut detected for ' : 'Detected platform: ') + platform : 'Supports links from configured public media platforms.';
   });
   $('clear-url').addEventListener('click',() => {

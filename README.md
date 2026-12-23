@@ -107,3 +107,8 @@ The current web application saves through the browser's download flow or File Sy
 ## License
 
 MIT. See [LICENSE](./LICENSE).
+
+
+### Shortcut input
+
+The MediaVault input also accepts a bare shortcut such as `mvyoutube.com/VIDEO_ID` or `mvinstagram.com/reel/POST_ID` without requiring the visitor to type `https://`. This works in the input field on the existing site. Opening those hostnames directly in the browser address bar still requires that the domain be registered and attached to the Vercel project.

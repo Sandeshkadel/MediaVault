@@ -40,8 +40,16 @@ function getPlatform(url) {
 }
 export function resolveMvShortcut(input, fallbackBase = 'https://mediavault-five.vercel.app/') {
   let current;
-  try { current = input instanceof URL ? new URL(input.href) : new URL(String(input),fallbackBase); }
-  catch { return null; }
+  try {
+    if (input instanceof URL) current = new URL(input.href);
+    else {
+      const raw = String(input).trim();
+      const candidate = /^[a-z][a-z0-9+.-]*:\/\//i.test(raw) || raw.startsWith('/')
+        ? raw
+        : 'https://' + raw;
+      current = new URL(candidate,fallbackBase);
+    }
+  } catch { return null; }
   if (current.protocol !== 'https:') return null;
   const host = current.hostname.toLowerCase().replace(/\.$/,'');
   const origin = HOSTS[host];

@@ -20,6 +20,11 @@ test('Instagram branded shortcut retains original route and query', () => {
   assert.equal(new URL(result.url).pathname,'/reel/ABC123/');
   assert.equal(new URL(result.url).searchParams.get('utm_source'),'share');
 });
+test('bare MV host shorthand is accepted by the input resolver', () => {
+  const result = resolveMvShortcut('mvyoutube.com/l5CpJHVFqaE');
+  assert.equal(result.platform,'YouTube');
+  assert.equal(new URL(result.url).searchParams.get('v'),'l5CpJHVFqaE');
+});
 test('unknown hosts and insecure links are not shortcuts', () => {
   assert.equal(resolveMvShortcut('https://example.com/video'),null);
   assert.equal(resolveMvShortcut('http://mvyoutube.com/abcdef'),null);
