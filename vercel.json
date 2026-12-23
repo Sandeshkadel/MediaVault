@@ -6,13 +6,16 @@
     },
     "backend": {
       "root": "worker/",
-      "entrypoint": "Dockerfile"
+      "entrypoint": "Dockerfile",
+      "runtime": "container"
     }
   },
   "rewrites": [
     {
       "source": "/api/(.*)",
-      "destination": { "service": "backend" }
+      "destination": {
+        "service": "backend"
+      }
     },
     {
       "source": "/mv/(.*)",
@@ -23,7 +26,9 @@
     },
     {
       "source": "/(.*)",
-      "destination": { "service": "frontend" }
+      "destination": {
+        "service": "frontend"
+      }
     }
   ]
 }

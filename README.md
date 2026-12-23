@@ -1,10 +1,23 @@
 # MediaVault
 
-MediaVault is a responsive media-link analyzer for public media that the visitor owns or is authorized to save.
+MediaVault is a responsive media link analyzer and direct-to-device downloader for public media that the visitor owns or is authorized to save.
 
-## Frontend and hosted API
+## Direct-to-device delivery
 
-The frontend uses HTML5, CSS3 and vanilla JavaScript, bundled by Vite. It follows the MediaVault brand palette:
+**MediaVault does not download or store video/audio bytes.**
+
+1. The backend inspects the submitted public link using yt-dlp in metadata-only mode (`skip_download`).
+2. It returns title, creator, preview, available formats and short-lived signed download tickets.
+3. When a visitor selects a format, the backend re-checks the selected source format and responds with an HTTP redirect to the original source CDN.
+4. The browser downloads directly from that source. The media response body is never proxied through or saved by MediaVault.
+
+Where the browser supports the File System Access API and the source allows CORS, MediaVault can stream the source response directly into a file selected by the visitor. Otherwise, it opens the source's direct download URL in the browser. The final filename/save behavior is controlled by the source and browser; some sources may play media in a tab instead of forcing a download.
+
+Only direct HTTPS single-file formats are offered. Separate video-only and audio-only tracks are not merged on a server. Media formats are limited to those the source actually exposes.
+
+## Product interface
+
+The frontend uses HTML5, CSS3, vanilla JavaScript, Vite and sql.js. Brand colors:
 
 - Primary Blue: `#1B4D9E`
 - Brand Red: `#CE2A2D`
@@ -12,56 +25,84 @@ The frontend uses HTML5, CSS3 and vanilla JavaScript, bundled by Vite. It follow
 - Near Black: `#1A1A1A`
 - White: `#FFFFFF`
 
-The Vercel deployment includes a small serverless `POST /api/info` endpoint for public YouTube preview metadata. It uses YouTube's public oEmbed service and does not extract media stream URLs. The hosted endpoint clearly disables the download action until the separate worker is connected.
+It includes metadata preview, available single-file video/audio options, estimated source size, direct download flow, transfer status where browser CORS permits, mobile layouts, and a local SQLite activity history.
+
+## Architecture and Vercel deployment
+
+- `frontend/`: static HTML, CSS, JavaScript, local assets and browser-side SQLite.
+- `worker/`: FastAPI metadata-only resolver, yt-dlp, Deno and a Dockerfile.
+- `vercel.json`: Vercel Services config; static frontend and Docker backend route through the same Vercel hostname.
+- `frontend/js/history.js`: SQLite compiled to WebAssembly and persisted in the visitor's IndexedDB. History metadata is local to that browser; no file bytes are stored in history.
+
+The Docker service listens on port 80 and requires the encrypted Vercel project environment variable `DOWNLOAD_TICKET_SECRET`. That variable is configured for this project. Vercel's Services container deployment builds the backend image from `worker/Dockerfile`.
 
 ## MV shortcuts
 
-The current Vercel domain supports path-based shortcuts:
+Path-based shortcuts work on the existing Vercel domain:
 
 ```text
-https://mediavault-five.vercel.app/mv/youtube/watch?v=VIDEO_ID
 https://mediavault-five.vercel.app/mv/youtube/VIDEO_ID
-https://mediavault-five.vercel.app/mv/facebook/watch?v=VIDEO_ID
 https://mediavault-five.vercel.app/mv/instagram/reel/POST_ID
+https://mediavault-five.vercel.app/mv/facebook/watch/POST_ID
 https://mediavault-five.vercel.app/mv/tiktok/@USER/video/VIDEO_ID
 ```
 
-The first route is supported now for URL reconstruction and auto-analysis. Only the YouTube preview endpoint is currently connected on Vercel; the other platform routes prefill the original URL and require the worker for analysis.
+After the matching domains are registered, added to this Vercel project and configured with DNS and HTTPS, these same paths can be used on hostnames such as `mvyoutube.com/VIDEO_ID`, `mvinstagram.com/reel/POST_ID`, `mvfacebook.com/watch/POST_ID` and `mvtiktok.com/@USER/video/VIDEO_ID`.
 
-Proposed branded domains such as `mvyoutube.com`, `mvyoutu.be`, `mvfacebook.com`, `mvfb.watch`, `mvinstagram.com` and `mvtiktok.com` are mapped in the frontend, but do not work on the public internet until each domain is registered, owned, added to Vercel and configured with DNS and HTTPS. Do not use an unowned domain.
+**The branded MV domains are not registered or attached to the Vercel project yet.** The JavaScript resolver already recognizes the proposed hostnames, but they cannot receive public traffic until domain ownership, DNS and HTTPS are configured.
 
-## Worker
+## Local development
 
-- `worker/`: FastAPI + yt-dlp + FFmpeg in Docker.
-- `docker-compose.yml`: local worker runtime.
+Install the root and frontend dependencies:
 
-The Docker image includes FFmpeg, the current yt-dlp default extras, yt-dlp-ejs and Deno. The yt-dlp project documents EJS and a supported JavaScript runtime as required for full YouTube support; see its dependency guidance: https://github.com/yt-dlp/yt-dlp#dependencies.
-
-### Run locally
-
-Terminal 1:
 ```bash
 npm install
-npm run dev
+npm --prefix frontend install
 ```
 
-Terminal 2:
+Run the resolver:
+
 ```bash
+cd worker
+python -m venv .venv
+# Activate .venv, then install dependencies:
+pip install -r requirements.txt
+uvicorn main:app --host 0.0.0.0 --port 8000
+```
+
+Run the frontend in another terminal:
+
+```bash
+npm --prefix frontend run dev
+```
+
+The Vite dev server proxies `/api` to `http://127.0.0.1:8000`.
+
+Or run the Docker worker:
+
+```bash
+# Put a random DOWNLOAD_TICKET_SECRET in .env first.
 docker compose up -d --build
 ```
 
-### Complete production connection
+Test the local ticket and MV shortcut utilities:
 
-1. Deploy the Docker worker to a Docker-capable host with HTTPS.
-2. Set `FRONTEND_ORIGINS=https://mediavault-five.vercel.app`.
-3. Set `VITE_API_BASE_URL` in the Vercel project to the worker's HTTPS origin.
-4. Redeploy and test analysis and permitted downloads.
+```bash
+npm test
+```
 
-## Responsible use
+## Privacy and responsible use
 
-Use MediaVault only for media you created, own, or are authorized to save. Respect copyright, privacy, creator download settings and each platform's terms. Do not bypass DRM, authentication, private-account restrictions or paywalls.
+- No media file is written to the MediaVault container's disk.
+- No video/audio is uploaded to Vercel Blob or an application database.
+- The browser-side SQLite history stores activity metadata only in that visitor's browser using IndexedDB.
+- Short-lived download tickets are signed with an encrypted server environment secret.
+- The service only accepts configured public platform hosts and HTTPS links.
+- Do not download content unless you own it or have permission; respect creator settings, copyright, privacy and each platform's terms. MediaVault does not bypass DRM, private-account controls, authentication or paywalls.
 
-Advertisements remain disabled. Reserved ad areas do not load an advertising provider.
+## Windows desktop app
+
+The current web application saves through the browser's download flow or File System Access API. A standalone Windows installer is a separate product deliverable and is not part of the Vercel web deployment.
 
 ## License
 
