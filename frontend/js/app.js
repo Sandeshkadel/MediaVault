@@ -174,10 +174,16 @@ function renderResult(info) {
   });
   const note = $('analysis-notice');
   note.hidden = false;
+  const resultStatus = document.querySelector('.result-status');
+  if (resultStatus) {
+    resultStatus.innerHTML = '<span class="status-dot"></span> ' + (info.download_supported ? 'Analyzed' : 'Preview only');
+  }
   note.textContent = info.formats?.length
     ? 'Direct-to-device delivery is enabled. MediaVault resolves the source format, then your browser receives the file from the original platform/CDN. MediaVault does not download, proxy or store media bytes.'
     : (info.download_message || 'The source did not expose a compatible single-file download. MediaVault will not proxy or store this media.');
-  $('download-button').querySelector('span').textContent = 'Download directly to device';
+  $('download-button').querySelector('span').textContent = info.download_supported
+    ? 'Download directly to device'
+    : 'Download unavailable for this link';
   populateFormats();
   $('result-card').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'nearest'});
 }

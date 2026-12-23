@@ -22,6 +22,19 @@
       "has": [
         {
           "type": "host",
+          "value": "www.mvyoutube.com"
+        }
+      ],
+      "destination": {
+        "service": "frontend",
+        "path": "/index.html"
+      }
+    },
+    {
+      "source": "/(.*)",
+      "has": [
+        {
+          "type": "host",
           "value": "mvyoutube.com"
         }
       ],

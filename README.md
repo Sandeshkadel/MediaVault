@@ -112,3 +112,12 @@ MIT. See [LICENSE](./LICENSE).
 ### Shortcut input
 
 The MediaVault input also accepts a bare shortcut such as `mvyoutube.com/VIDEO_ID` or `mvinstagram.com/reel/POST_ID` without requiring the visitor to type `https://`. This works in the input field on the existing site. Opening those hostnames directly in the browser address bar still requires that the domain be registered and attached to the Vercel project.
+
+
+## YouTube verification limitation
+
+YouTube may refuse anonymous requests from the cloud resolver with a "Sign in to confirm you're not a bot" response. yt-dlp maintainers classify this as a source-side access restriction; updating the extractor cannot guarantee that it disappears. MediaVault now attempts a public oEmbed metadata preview for this case. If it succeeds, the result is preview-only and contains no download formats. If YouTube refuses the public preview too, MediaVault returns a clear error. The service does not collect Google cookies, rotate proxies or bypass YouTube's verification.
+
+## Branded hostname status
+
+The Vercel project currently serves only `mediavault-five.vercel.app`. `mvyoutube.com` is not attached to the project or registered in the associated Vercel account yet. Host routing is prepared for both `mvyoutube.com` and `www.mvyoutube.com`, but direct browser access requires purchasing the domain, attaching both hostnames in Vercel and completing the DNS records Vercel displays.

@@ -51,7 +51,7 @@ export function resolveMvShortcut(input, fallbackBase = 'https://mediavault-five
     }
   } catch { return null; }
   if (current.protocol !== 'https:') return null;
-  const host = current.hostname.toLowerCase().replace(/\.$/,'');
+  const host = current.hostname.toLowerCase().replace(/^www\./,'').replace(/\.$/,'');
   const origin = HOSTS[host];
   if (origin) {
     const target = new URL(current.pathname + current.search + current.hash,origin);

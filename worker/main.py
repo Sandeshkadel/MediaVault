@@ -6,8 +6,11 @@ import hmac
 import ipaddress
 import json
 import os
+import re
 import time
-from urllib.parse import urlparse
+from urllib.error import URLError
+from urllib.parse import parse_qs, urlencode, urlparse
+from urllib.request import Request as URLRequest, urlopen
 
 import yt_dlp
 from fastapi import FastAPI, HTTPException, Query
@@ -111,6 +114,120 @@ def extract_info(media_url: str) -> dict:
     if not info:
         raise HTTPException(status_code=422, detail="No public media was found at this link.")
     return info
+
+
+
+def is_youtube_url(media_url: str) -> bool:
+    try:
+        host = (urlparse(media_url).hostname or "").lower().rstrip(".")
+    except Exception:
+        return False
+    return host in {"youtube.com", "youtu.be", "youtube-nocookie.com"} or host.endswith((".youtube.com", ".youtube-nocookie.com"))
+
+
+def youtube_video_id(media_url: str) -> str | None:
+    """Return a validated public YouTube video ID without following redirects."""
+    try:
+        parsed = urlparse(media_url)
+    except Exception:
+        return None
+
+    host = (parsed.hostname or "").lower().rstrip(".")
+    parts = [part for part in parsed.path.split("/") if part]
+    candidate = None
+
+    if host == "youtu.be":
+        candidate = parts[0] if parts else None
+    elif host == "youtube.com" or host.endswith((".youtube.com", ".youtube-nocookie.com")):
+        if parsed.path.rstrip("/") == "/watch":
+            candidate = parse_qs(parsed.query).get("v", [None])[0]
+        elif len(parts) >= 2 and parts[0] in {"shorts", "embed", "live", "v"}:
+            candidate = parts[1]
+
+    if not isinstance(candidate, str) or not re.fullmatch(r"[A-Za-z0-9_-]{6,20}", candidate):
+        return None
+    return candidate
+
+
+def is_youtube_bot_check(error_detail: str) -> bool:
+    message = str(error_detail or "").casefold()
+    return any(marker in message for marker in (
+        "sign in to confirm you're not a bot",
+        "sign in to confirm you are not a bot",
+        "confirm you're not a bot",
+        "confirm you are not a bot",
+        "login_required",
+    ))
+
+
+def fetch_youtube_oembed_preview(media_url: str) -> dict | None:
+    """
+    Fetch only YouTube's public oEmbed metadata as a graceful fallback.
+    It does not use account cookies, player tokens, proxies or media streams.
+    """
+    video_id = youtube_video_id(media_url)
+    if not video_id:
+        return None
+
+    canonical_url = f"https://www.youtube.com/watch?v={video_id}"
+    endpoint = "https://www.youtube.com/oembed?" + urlencode({
+        "url": canonical_url,
+        "format": "json",
+    })
+    request = URLRequest(
+        endpoint,
+        headers={
+            "Accept": "application/json",
+            "User-Agent": "MediaVault/1.4 (+https://mediavault-five.vercel.app)",
+        },
+        method="GET",
+    )
+
+    try:
+        with urlopen(request, timeout=7) as upstream:
+            if getattr(upstream, "status", 200) != 200:
+                return None
+            metadata = json.loads(upstream.read(1024 * 1024).decode("utf-8"))
+    except (URLError, TimeoutError, OSError, ValueError, json.JSONDecodeError):
+        return None
+
+    title = metadata.get("title")
+    if not isinstance(title, str) or not title.strip():
+        return None
+
+    thumbnail = metadata.get("thumbnail_url")
+    if isinstance(thumbnail, str):
+        try:
+            thumbnail_host = (urlparse(thumbnail).hostname or "").lower()
+        except Exception:
+            thumbnail_host = ""
+        if urlparse(thumbnail).scheme != "https" or thumbnail_host not in {"i.ytimg.com", "img.youtube.com"}:
+            thumbnail = None
+    else:
+        thumbnail = None
+
+    uploader = metadata.get("author_name")
+    return {
+        "id": video_id,
+        "title": title.strip()[:240],
+        "uploader": str(uploader or "YouTube creator")[:120],
+        "duration": None,
+        "thumbnail": thumbnail,
+        "width": None,
+        "height": None,
+        "webpage_url": canonical_url,
+        "formats": [],
+        "download_supported": False,
+        "delivery_mode": "direct-to-browser",
+        "media_stored_on_server": False,
+        "analysis_mode": "youtube-public-oembed-preview",
+        "download_message": (
+            "YouTube is refusing public video-format extraction from MediaVault's cloud server "
+            "with a bot-verification check. The public title and thumbnail were loaded, but no "
+            "downloadable format is available for this link right now. Open the original video "
+            "on YouTube; MediaVault does not bypass sign-in or bot checks."
+        ),
+    }
 
 
 def b64url(data: bytes) -> str:
@@ -270,7 +387,32 @@ def api_health() -> dict:
 @app.post("/api/info")
 def get_media_info(payload: LinkRequest):
     media_url = validate_public_url(payload.url)
-    info = extract_info(media_url)
+
+    try:
+        info = extract_info(media_url)
+    except HTTPException as exc:
+        if is_youtube_url(media_url) and exc.status_code == 422 and is_youtube_bot_check(str(exc.detail)):
+            preview = fetch_youtube_oembed_preview(media_url)
+            if preview:
+                return JSONResponse(
+                    preview,
+                    headers={
+                        "Cache-Control": "no-store",
+                        "X-Robots-Tag": "noindex",
+                        "Referrer-Policy": "no-referrer",
+                    },
+                )
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "YouTube refused both media-format extraction and its public preview metadata "
+                    "from MediaVault's server. This is a YouTube access restriction, not an invalid "
+                    "link. Open the video directly on YouTube or try again later. MediaVault does "
+                    "not request your account cookies or bypass the verification."
+                ),
+            ) from exc
+        raise
+
     formats = build_formats(info, media_url)
 
     response = {
