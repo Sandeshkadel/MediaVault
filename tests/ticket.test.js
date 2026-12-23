@@ -31,6 +31,8 @@ test('download tickets are signed, stateless and time-limited', () => {
 
 test('tampering with a ticket is rejected', () => {
   const ticket = makeTicket({ url: 'https://youtu.be/l5CpJHVFqaE', format_id: '18', exp: 2000 }, 'test-secret');
-  const changed = ticket.replace('a', 'b');
+  const [encoded, signature] = ticket.split('.');
+  const alteredSignature = (signature[0] === 'A' ? 'B' : 'A') + signature.slice(1);
+  const changed = encoded + '.' + alteredSignature;
   assert.equal(verifyTicket(changed, 'test-secret', 1999), null);
 });
