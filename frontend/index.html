@@ -27,6 +27,7 @@
         <button class="nav-platform" type="button" data-platform="TikTok">TikTok</button>
       </nav>
       <div class="header-right">
+        <a class="header-link" href="#history">History</a>
         <a class="header-link" href="#how-to">How to</a>
         <a class="header-install" href="#desktop">Install <span aria-hidden="true">↗</span></a>
         <button class="mobile-menu" id="mobile-menu" aria-label="Open navigation" aria-expanded="false">
@@ -40,6 +41,7 @@
       <button type="button" data-platform="Facebook">Facebook</button>
       <button type="button" data-platform="Instagram">Instagram</button>
       <button type="button" data-platform="TikTok">TikTok</button>
+      <a href="#history">History</a>
       <a href="#how-to">How to</a>
       <a href="#desktop">Install</a>
     </nav>
@@ -94,6 +96,7 @@
           <span class="result-status"><span class="status-dot"></span> Analyzed</span>
         </div>
         <div class="analysis-notice" id="analysis-notice" role="status" hidden></div>
+        <div class="analysis-notice" id="analysis-notice" role="status" hidden></div>
         <div class="media-preview">
           <div class="thumbnail-wrap" id="thumbnail-wrap">
             <img id="media-thumbnail" alt="Media thumbnail">
@@ -127,11 +130,15 @@
               <div class="progress-track" id="progress-track"><span id="progress-fill"></span></div>
               <div class="progress-details"><span id="progress-bytes">Waiting for file transfer</span><span id="progress-speed"></span></div>
             </div>
-            <p class="download-note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z"/><path d="m9 12 2 2 4-4"/></svg>MediaVault does not ask for your social account password.</p>
+            <p class="download-note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z"/><path d="m9 12 2 2 4-4"/></svg>Media bytes transfer directly from the source to your device. MediaVault does not store or proxy video/audio files.</p>
           </div>
         </div>
       </section>
 
+      <section class="history-section content-section" id="history">
+        <div class="history-heading"><div><span class="section-label">ON THIS DEVICE</span><h2>Recent download activity</h2><p id="history-storage-note">SQLite activity history is stored locally in this browser. Media files are never included.</p></div><button class="clear-history" type="button" id="clear-history" disabled>Clear history</button></div>
+        <div class="history-list" id="history-list" aria-live="polite"><div class="history-empty"><span class="history-empty-icon">↧</span><strong>Loading local history…</strong></div></div>
+      </section>
       <section class="how-section content-section" id="how-to">
         <div class="section-heading"><span class="section-label">SIMPLE BY DESIGN</span><h2>How to use MediaVault</h2><p>Three simple steps to review a link and save permitted content.</p></div>
         <div class="how-grid">

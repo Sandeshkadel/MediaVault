@@ -1,32 +1,9 @@
-const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+import { addHistoryEntry, clearHistory, getHistory, isHistoryPersistent } from './history.js';
+import { resolveMvShortcut } from './mv-shortcuts.js';
+
 const $ = (id) => document.getElementById(id);
-
-const state = {
-  platform: 'all',
-  info: null,
-  mediaType: 'video',
-  downloadActive: false
-};
-
-const platformNames = {
-  youtube: 'YouTube',
-  youtu: 'YouTube',
-  facebook: 'Facebook',
-  'fb.watch': 'Facebook',
-  instagram: 'Instagram',
-  tiktok: 'TikTok',
-  twitter: 'X',
-  'x.com': 'X',
-  reddit: 'Reddit',
-  vimeo: 'Vimeo',
-  twitch: 'Twitch',
-  pinterest: 'Pinterest',
-  dailymotion: 'Dailymotion',
-  linkedin: 'LinkedIn',
-  threads: 'Threads'
-};
-
-const platformTitles = {
+const state = { platform: 'all', info: null, mediaType: 'video', downloadActive: false };
+const titles = {
   all: ['Video Downloader', 'Video downloader'],
   YouTube: ['YouTube Video Downloader', 'YouTube video downloader'],
   Facebook: ['Facebook Video Downloader', 'Facebook video downloader'],
@@ -34,45 +11,11 @@ const platformTitles = {
   TikTok: ['TikTok Video Downloader', 'TikTok video downloader']
 };
 
-const supportedHeightPresets = [4320, 2160, 1440, 1080, 720, 480, 360];
-
-const MV_SHORTCUT_HOSTS = {
-  'mvyoutube.com': 'https://www.youtube.com',
-  'mvyoutu.be': 'https://youtu.be',
-  'mvfacebook.com': 'https://www.facebook.com',
-  'mvfb.watch': 'https://fb.watch',
-  'mvinstagram.com': 'https://www.instagram.com',
-  'mvtiktok.com': 'https://www.tiktok.com'
-};
-
-const MV_SHORTCUT_PATHS = {
-  youtube: 'https://www.youtube.com',
-  youtu: 'https://youtu.be',
-  facebook: 'https://www.facebook.com',
-  fb: 'https://fb.watch',
-  instagram: 'https://www.instagram.com',
-  tiktok: 'https://www.tiktok.com'
-};
-
-function iconMarkup(name) {
-  const paths = {
-    alert: '<circle cx="12" cy="12" r="9"/><path d="M12 8v4m0 4h.01"/>',
-    check: '<path d="m5 12 4 4L19 6"/>',
-    close: '<path d="m6 6 12 12M18 6 6 18"/>'
-  };
-  return '<svg viewBox="0 0 24 24" aria-hidden="true">' + (paths[name] || '') + '</svg>';
-}
-
 function escapeHTML(value) {
-  return String(value ?? '').replace(/[&<>"']/g, (char) => ({
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#39;'
-  }[char]));
+  return String(value ?? '').replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[c]));
 }
-
 function detectPlatform(raw) {
   try {
     const host = new URL(raw).hostname.toLowerCase().replace(/^www\./, '');
@@ -81,538 +24,380 @@ function detectPlatform(raw) {
     if (host === 'instagram.com' || host.endsWith('.instagram.com')) return 'Instagram';
     if (host === 'tiktok.com' || host.endsWith('.tiktok.com')) return 'TikTok';
     if (host === 'x.com' || host.endsWith('.x.com') || host === 'twitter.com' || host.endsWith('.twitter.com')) return 'X';
-
-    for (const [key, value] of Object.entries(platformNames)) {
-      if (host === key || host.endsWith('.' + key)) return value;
-    }
+    if (host === 'reddit.com' || host.endsWith('.reddit.com') || host === 'redd.it') return 'Reddit';
+    if (host.includes('pinterest.')) return 'Pinterest';
+    if (host === 'vimeo.com' || host.endsWith('.vimeo.com')) return 'Vimeo';
+    if (host.includes('twitch.tv')) return 'Twitch';
+    if (host.includes('soundcloud.com')) return 'SoundCloud';
+    if (host.includes('dailymotion.com')) return 'Dailymotion';
     return 'Supported media';
-  } catch {
-    return '';
-  }
+  } catch { return ''; }
 }
-
-function shortcutDestination(origin, pathname, search, hash) {
-  const target = new URL(pathname || '/', origin);
-  const params = new URLSearchParams(search || '');
-  const segments = target.pathname.split('/').filter(Boolean);
-
-  if (origin.includes('youtube.com') && segments.length === 1 && /^[A-Za-z0-9_-]{6,20}$/.test(segments[0])) {
-    target.pathname = '/watch';
-    if (!params.has('v')) params.set('v', segments[0]);
-  }
-
-  if (origin === 'https://youtu.be' && segments.length === 0) {
-    return null;
-  }
-
-  target.search = params.toString();
-  target.hash = hash || '';
-  return target.toString();
+function bytes(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return 'Size unavailable';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let size = n, i = 0;
+  while (size >= 1024 && i < units.length - 1) { size /= 1024; i++; }
+  return size.toFixed(i ? 1 : 0) + ' ' + units[i];
 }
-
-function resolveMvShortcut(locationLike = window.location) {
-  const host = String(locationLike.hostname || '').toLowerCase();
-  const brandedOrigin = MV_SHORTCUT_HOSTS[host];
-
-  if (brandedOrigin) {
-    const destination = shortcutDestination(
-      brandedOrigin,
-      locationLike.pathname,
-      locationLike.search,
-      locationLike.hash
-    );
-    if (!destination) return null;
-    return { url: destination, platform: detectPlatform(destination), type: 'branded-domain' };
-  }
-
-  const segments = String(locationLike.pathname || '').split('/').filter(Boolean);
-  if (segments[0] !== 'mv' || !MV_SHORTCUT_PATHS[segments[1]]) return null;
-
-  const platformSlug = segments[1];
-  const sourcePath = segments.slice(2).join('/');
-  const destinationPath = sourcePath ? '/' + sourcePath : '/';
-  const destination = shortcutDestination(
-    MV_SHORTCUT_PATHS[platformSlug],
-    destinationPath,
-    locationLike.search,
-    locationLike.hash
-  );
-
-  if (!destination) return null;
-
-  const platform = platformSlug === 'youtube' || platformSlug === 'youtu'
-    ? 'YouTube'
-    : platformSlug === 'facebook' || platformSlug === 'fb'
-      ? 'Facebook'
-      : platformSlug === 'instagram'
-        ? 'Instagram'
-        : 'TikTok';
-
-  return { url: destination, platform, type: 'path-shortcut' };
-}
-
-function prettyBytes(value) {
-  if (!Number.isFinite(Number(value)) || Number(value) <= 0) return 'Not available';
-  const units = ['B', 'KB', 'MB', 'GB'];
-  let size = Number(value);
-  let index = 0;
-  while (size >= 1024 && index < units.length - 1) {
-    size /= 1024;
-    index++;
-  }
-  return size.toFixed(index === 0 ? 0 : 1) + ' ' + units[index];
-}
-
-function durationText(seconds) {
+function duration(seconds) {
   if (!Number.isFinite(Number(seconds)) || Number(seconds) <= 0) return 'Duration unavailable';
-  const total = Math.floor(Number(seconds));
-  const hours = Math.floor(total / 3600);
-  const minutes = Math.floor((total % 3600) / 60);
-  const remainder = total % 60;
-  return hours
-    ? [hours, minutes, remainder].map((value) => String(value).padStart(2, '0')).join(':')
-    : [minutes, remainder].map((value) => String(value).padStart(2, '0')).join(':');
+  const t = Math.floor(Number(seconds)), h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = t % 60;
+  return h ? [h,m,s].map((n) => String(n).padStart(2,'0')).join(':') : [m,s].map((n) => String(n).padStart(2,'0')).join(':');
 }
-
+function filename(title, ext) {
+  const base = String(title || 'mediavault-media').normalize('NFKC')
+    .replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').replace(/\s+/g,' ').trim()
+    .replace(/[. ]+$/g,'').slice(0,120) || 'mediavault-media';
+  return base + '.' + String(ext || 'bin').replace(/[^a-z0-9]/gi,'').slice(0,8);
+}
+function toast(message) {
+  const node = $('toast');
+  node.textContent = message;
+  node.classList.add('is-visible');
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => node.classList.remove('is-visible'), 3500);
+}
 function showError(message) {
-  const box = $('form-error');
-  box.hidden = false;
-  box.innerHTML = iconMarkup('alert') + '<span>' + escapeHTML(message) + '</span>';
+  const node = $('form-error');
+  node.hidden = false;
+  node.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4m0 4h.01"/></svg><span>' + escapeHTML(message) + '</span>';
 }
-
-function clearError() {
-  $('form-error').hidden = true;
-  $('form-error').textContent = '';
-}
-
-function setBusy(busy) {
+function clearError() { $('form-error').hidden = true; $('form-error').textContent = ''; }
+function setBusy(on) {
   const button = $('analyze-button');
-  button.disabled = busy;
-  button.classList.toggle('is-loading', busy);
-  button.querySelector('.button-label').textContent = busy ? 'Analyzing media…' : 'Analyze link';
+  button.disabled = on;
+  button.classList.toggle('is-loading', on);
+  button.querySelector('.button-label').textContent = on ? 'Analyzing media…' : 'Analyze link';
 }
-
-function setPlatformContext(platform) {
-  state.platform = platform;
-  document.querySelectorAll('[data-platform]').forEach((button) => {
-    button.classList.toggle('is-active', button.dataset.platform === platform);
+function setPlatform(platform) {
+  state.platform = platform || 'all';
+  document.querySelectorAll('[data-platform]').forEach((b) => b.classList.toggle('is-active', b.dataset.platform === state.platform));
+  const current = titles[state.platform] || titles.all;
+  $('page-title').textContent = current[0];
+  $('breadcrumb-current').textContent = current[1];
+}
+function formatsFor(type = state.mediaType) {
+  return (Array.isArray(state.info?.formats) ? state.info.formats : []).filter((f) => {
+    if (!f.download_url || !f.format_id || !f.ext) return false;
+    // To avoid offering silent video files, only complete single-file A/V streams appear here.
+    return type === 'video' ? Boolean(f.has_video && f.has_audio) : Boolean(f.has_audio && !f.has_video);
   });
-  const title = platformTitles[platform] || platformTitles.all;
-  $('page-title').textContent = title[0];
-  $('breadcrumb-current').textContent = title[1];
 }
-
-function updateDownloadAvailability() {
-  const previewOnly = state.info?.download_supported === false;
-  const allowed = Boolean(state.info)
-    && !previewOnly
-    && $('permission-check').checked
-    && !state.downloadActive;
-  $('download-button').disabled = !allowed;
+function selectedFormat() {
+  const id = $('quality-select').value, ext = $('format-select').value;
+  return formatsFor().find((f) => String(f.format_id) === String(id) && f.ext === ext) || null;
 }
-
-function populateQuality() {
-  const select = $('quality-select');
-  const info = state.info || {};
-  const previewOnly = info.download_supported === false;
-  const formats = info.formats || [];
-  const heights = formats.map((format) => Number(format.height)).filter(Number.isFinite);
-  const maxHeight = Math.max(0, ...heights);
-  let choices;
-
-  if (previewOnly) {
-    choices = [{ value: 'unavailable', label: 'Unavailable — worker offline' }];
-  } else if (state.mediaType === 'audio') {
-    choices = [{ value: 'audio', label: 'Best available audio' }];
-  } else {
-    choices = [{ value: 'best', label: 'Best available' }];
-    for (const height of supportedHeightPresets) {
-      if (maxHeight >= height) choices.push({ value: height + 'p', label: height + 'p' });
-    }
-  }
-
-  select.innerHTML = choices
-    .map((choice) => '<option value="' + choice.value + '">' + choice.label + '</option>')
-    .join('');
-  select.disabled = previewOnly;
-  $('quality-help').textContent = previewOnly
-    ? 'Connect the download worker to load available qualities'
-    : state.mediaType === 'audio'
-      ? 'Audio quality follows the source stream'
-      : 'Only source-supported presets are shown';
-  updateEstimate();
+function updateAvailability() {
+  $('download-button').disabled = !selectedFormat() || !state.info?.download_supported
+    || !$('permission-check').checked || state.downloadActive;
 }
-
-function populateFormats() {
-  const select = $('format-select');
-  const previewOnly = state.info?.download_supported === false;
-  const formats = previewOnly
-    ? [{ value: 'unavailable', label: 'Not available yet' }]
-    : state.mediaType === 'audio'
-      ? [{ value: 'mp3', label: 'MP3' }]
-      : [{ value: 'mp4', label: 'MP4' }];
-
-  select.innerHTML = formats
-    .map((format) => '<option value="' + format.value + '">' + format.label + '</option>')
-    .join('');
-  select.disabled = previewOnly;
-  $('format-help').textContent = previewOnly
-    ? 'The hosted download worker is not connected'
-    : state.mediaType === 'audio'
-      ? 'Audio extraction requires FFmpeg on the worker'
-      : 'MP4 output where supported by source codecs';
-}
-
-function estimatedSourceSize() {
-  if (!state.info || state.mediaType === 'audio') return null;
-  const formats = state.info.formats || [];
-  const selected = $('quality-select').value;
-  const target = selected === 'best' ? Number.POSITIVE_INFINITY : Number.parseInt(selected, 10);
-  const candidates = formats.filter((format) =>
-    Number(format.height) > 0
-    && Number(format.height) <= target
-    && Number(format.filesize) > 0
-  );
-  if (!candidates.length) return null;
-  candidates.sort((a, b) => Number(b.height || 0) - Number(a.height || 0));
-  return Number(candidates[0].filesize);
-}
-
 function updateEstimate() {
-  const bytes = estimatedSourceSize();
-  $('estimated-size').textContent = bytes ? prettyBytes(bytes) : 'Not available';
-  $('estimate-note').textContent = bytes
-    ? 'Approximate source format size'
-    : 'Source did not provide a reliable size';
+  const f = selectedFormat();
+  $('estimated-size').textContent = f?.filesize ? bytes(f.filesize) : 'Size unavailable';
+  $('estimate-note').textContent = f?.filesize ? 'Source-provided estimate' : 'The source did not provide file size';
 }
-
+function populateQuality() {
+  const select = $('quality-select'), ext = $('format-select').value;
+  const options = formatsFor().filter((f) => f.ext === ext).sort((a,b) =>
+    state.mediaType === 'video'
+      ? Number(b.height || 0) - Number(a.height || 0)
+      : Number(b.abr || 0) - Number(a.abr || 0)
+  );
+  select.innerHTML = options.map((f) => {
+    const label = state.mediaType === 'video'
+      ? (f.height ? f.height + 'p' : 'Video')
+      : (f.format_note || 'Audio');
+    return '<option value="' + escapeHTML(f.format_id) + '">' + escapeHTML(label + (f.filesize ? ' · ' + bytes(f.filesize) : '')) + '</option>';
+  }).join('');
+  select.disabled = !options.length;
+  $('quality-help').textContent = options.length
+    ? (state.mediaType === 'video' ? 'Complete video files with sound' : 'Audio-only source formats')
+    : 'No direct single-file format is available';
+  updateEstimate();
+  updateAvailability();
+}
+function populateFormats() {
+  const select = $('format-select'), formats = formatsFor();
+  const preferred = ['mp4','webm','m4a','mp3','aac','opus'];
+  const exts = [...new Set(formats.map((f) => f.ext))].sort((a,b) =>
+    (preferred.indexOf(a) < 0 ? 99 : preferred.indexOf(a)) - (preferred.indexOf(b) < 0 ? 99 : preferred.indexOf(b))
+    || a.localeCompare(b)
+  );
+  const old = select.value;
+  select.innerHTML = exts.map((ext) => '<option value="' + escapeHTML(ext) + '">' + escapeHTML(ext.toUpperCase()) + '</option>').join('');
+  if (exts.includes(old)) select.value = old;
+  select.disabled = !exts.length;
+  $('format-help').textContent = exts.length ? 'Single-file formats offered by the source' : 'No compatible direct format';
+  populateQuality();
+}
 function renderResult(info) {
   state.info = info;
-  const platform = detectPlatform(info.webpage_url || $('media-url').value) || 'Media';
-  $('media-platform').textContent = platform;
+  $('media-platform').textContent = detectPlatform(info.webpage_url || $('media-url').value) || 'Media';
   $('media-title').textContent = info.title || 'Untitled media';
   $('media-creator').textContent = info.uploader || 'Creator unavailable';
-  $('media-duration').textContent = durationText(info.duration);
-
-  const width = Number(info.width || 0);
-  const height = Number(info.height || 0);
-  $('media-dimensions').textContent = width && height
-    ? width + ' × ' + height
-    : 'Source quality varies';
+  $('media-duration').textContent = duration(info.duration);
+  const width = Number(info.width || 0), height = Number(info.height || 0);
+  $('media-dimensions').textContent = width && height ? width + ' × ' + height : 'Resolution depends on source formats';
   $('media-source').textContent = info.webpage_url || '';
-
-  const image = $('media-thumbnail');
-  const placeholder = $('thumbnail-empty');
-  if (info.thumbnail) {
-    image.src = info.thumbnail;
-    image.hidden = false;
-    placeholder.hidden = true;
+  const img = $('media-thumbnail');
+  if (info.thumbnail && /^https:\/\//i.test(info.thumbnail)) {
+    img.src = info.thumbnail; img.hidden = false; $('thumbnail-empty').hidden = true;
   } else {
-    image.removeAttribute('src');
-    image.hidden = true;
-    placeholder.hidden = false;
+    img.removeAttribute('src'); img.hidden = true; $('thumbnail-empty').hidden = false;
   }
-
   $('thumbnail-wrap').classList.toggle('is-portrait', height > width && width > 0);
   $('result-card').hidden = false;
   $('permission-check').checked = false;
+  $('download-progress').hidden = true;
+  $('progress-fill').style.width = '0%';
 
-  const previewOnly = info.download_supported === false;
-  const notice = $('analysis-notice');
-  notice.hidden = !previewOnly;
-  notice.textContent = previewOnly
-    ? (info.download_message || 'The preview loaded, but the download worker is not connected.')
-    : '';
-
-  $('download-button').querySelector('span').textContent = previewOnly
-    ? 'Downloads unavailable'
-    : 'Download to device';
-
-  document.querySelectorAll('.media-type-tab').forEach((button) => {
-    const selected = button.dataset.type === 'video';
-    button.classList.toggle('is-selected', selected);
-    button.setAttribute('aria-selected', selected ? 'true' : 'false');
+  const videoCount = formatsFor('video').length, audioCount = formatsFor('audio').length;
+  document.querySelectorAll('.media-type-tab').forEach((b) => {
+    const count = b.dataset.type === 'video' ? videoCount : audioCount;
+    b.disabled = count === 0;
+    b.title = count ? '' : 'The source has no compatible single-file format';
   });
-
-  state.mediaType = 'video';
+  state.mediaType = videoCount ? 'video' : 'audio';
+  document.querySelectorAll('.media-type-tab').forEach((b) => {
+    const active = b.dataset.type === state.mediaType;
+    b.classList.toggle('is-selected', active);
+    b.setAttribute('aria-selected', String(active));
+  });
+  const note = $('analysis-notice');
+  note.hidden = false;
+  note.textContent = info.formats?.length
+    ? 'Direct-to-device delivery is enabled. MediaVault resolves the source format, then your browser receives the file from the original platform/CDN. MediaVault does not download, proxy or store media bytes.'
+    : (info.download_message || 'The source did not expose a compatible single-file download. MediaVault will not proxy or store this media.');
+  $('download-button').querySelector('span').textContent = 'Download directly to device';
   populateFormats();
-  populateQuality();
-  updateDownloadAvailability();
-
-  $('result-card').scrollIntoView({
-    behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
-    block: 'nearest'
-  });
+  $('result-card').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'nearest'});
 }
-
 async function analyze(raw) {
   clearError();
   const candidate = raw.trim();
-
-  if (!candidate) {
-    showError('Paste a media URL to continue.');
-    $('media-url').focus();
-    return;
-  }
-
+  if (!candidate) { showError('Paste a media URL to continue.'); $('media-url').focus(); return; }
   let parsed;
-  try {
-    parsed = new URL(candidate);
-  } catch {
-    showError('Enter a complete, valid media URL.');
+  try { parsed = new URL(candidate); } catch { showError('Enter a complete, valid HTTPS URL.'); return; }
+  if (parsed.protocol !== 'https:') { showError('Only secure HTTPS links are accepted.'); return; }
+  const shortcut = resolveMvShortcut(candidate);
+  const sourceUrl = shortcut?.url || candidate;
+  const platform = shortcut?.platform || detectPlatform(sourceUrl);
+  if (state.platform !== 'all' && state.platform !== platform) {
+    showError('This link is from ' + (platform || 'an unsupported platform') + '. Select its platform or choose All platforms.');
     return;
   }
-
-  if (parsed.protocol !== 'https:') {
-    showError('Only secure HTTPS links are accepted.');
-    return;
-  }
-
-  const platform = detectPlatform(candidate);
-  if (state.platform !== 'all' && platform !== state.platform) {
-    showError('This link is from ' + (platform || 'an unsupported site') + '. Select the matching platform or use All platforms.');
-    return;
-  }
-
+  if (shortcut) $('platform-hint').textContent = 'MV shortcut recognized. Resolving the original ' + platform + ' link.';
   setBusy(true);
+  $('result-card').hidden = true;
   try {
-    const response = await fetch(API_BASE + '/api/info', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url: candidate })
+    const response = await fetch('/api/info', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      cache:'no-store',
+      body:JSON.stringify({url:sourceUrl})
     });
-
     if (!response.ok) {
       let message = 'The media source could not be analyzed.';
-      try {
-        const body = await response.json();
-        message = body.detail || message;
-      } catch {}
+      try { message = (await response.json()).detail || message; } catch {}
       throw new Error(message);
     }
-
-    const result = await response.json();
-    renderResult(result);
+    renderResult(await response.json());
   } catch (error) {
-    showError(error instanceof Error
-      ? error.message
-      : 'Unable to analyze this link. Please try again.');
-  } finally {
-    setBusy(false);
-  }
+    showError(error instanceof Error ? error.message : 'Unable to analyze this media link.');
+  } finally { setBusy(false); }
 }
-
-function setProgress(loaded, total, startedAt) {
-  const percent = total > 0 ? Math.min(100, Math.round((loaded / total) * 100)) : null;
-  $('progress-value').textContent = percent === null ? prettyBytes(loaded) : percent + '%';
+function showProgress(message) {
+  $('download-progress').hidden = false;
+  $('progress-label').textContent = message;
+}
+function updateProgress(loaded, total, startedAt) {
+  const percent = total > 0 ? Math.min(100, Math.round(loaded / total * 100)) : null;
+  $('progress-value').textContent = percent === null ? bytes(loaded) : percent + '%';
   $('progress-fill').style.width = percent === null ? '100%' : percent + '%';
   $('progress-track').classList.toggle('is-indeterminate', percent === null);
-  $('progress-bytes').textContent = prettyBytes(loaded) + (total > 0 ? ' of ' + prettyBytes(total) : ' received');
-
-  const seconds = Math.max(.1, (Date.now() - startedAt) / 1000);
-  $('progress-speed').textContent = prettyBytes(loaded / seconds) + '/s';
+  $('progress-bytes').textContent = bytes(loaded) + (total ? ' of ' + bytes(total) : ' saved');
+  $('progress-speed').textContent = bytes(loaded / Math.max(.1,(Date.now()-startedAt)/1000)) + '/s';
 }
-
-async function downloadFile() {
-  if (!state.info || state.info.download_supported === false || !$('permission-check').checked || state.downloadActive) return;
-
-  clearError();
-  state.downloadActive = true;
-  $('download-button').disabled = true;
-  $('download-button').classList.add('is-loading');
-  $('download-progress').hidden = false;
-  $('progress-label').textContent = 'Preparing permitted media…';
-  $('progress-value').textContent = '—';
-  $('progress-fill').style.width = '0%';
-
-  const startedAt = Date.now();
-
+async function saveDirectToDevice(url, name, kind) {
+  if (typeof window.showSaveFilePicker !== 'function') return false;
+  let handle;
   try {
-    const requestedQuality = state.mediaType === 'audio' ? 'audio' : $('quality-select').value;
-    const response = await fetch(API_BASE + '/api/download', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        url: state.info.webpage_url || $('media-url').value.trim(),
-        quality: requestedQuality,
-        rights_acknowledged: true
-      })
+    handle = await window.showSaveFilePicker({
+      suggestedName:name,
+      types:[{description:kind === 'audio' ? 'Audio file' : 'Video file',
+        accept:{[kind === 'audio' ? 'audio/*' : 'video/*']:['.' + name.split('.').pop()]}}]
     });
-
-    if (!response.ok) {
-      let message = 'The download could not be prepared.';
-      try {
-        const result = await response.json();
-        message = result.detail || message;
-      } catch {}
-      throw new Error(message);
-    }
-
+  } catch (e) {
+    if (e?.name === 'AbortError') return 'cancelled';
+    return false;
+  }
+  let writable;
+  try {
+    showProgress('Connecting directly to the source…');
+    const response = await fetch(url,{mode:'cors',credentials:'omit',cache:'no-store',redirect:'follow'});
+    if (!response.ok || !response.body || response.type === 'opaque') throw new Error('The source blocks browser streaming.');
+    writable = await handle.createWritable();
+    const reader = response.body.getReader();
     const total = Number(response.headers.get('content-length')) || 0;
-    const disposition = response.headers.get('content-disposition') || '';
-    const encoded = disposition.match(/filename\*=UTF-8''([^;]+)/i);
-    const quoted = disposition.match(/filename="?([^";]+)"?/i);
-    const filename = encoded
-      ? decodeURIComponent(encoded[1])
-      : quoted
-        ? quoted[1]
-        : 'mediavault-file.' + (state.mediaType === 'audio' ? 'mp3' : 'mp4');
-
-    const chunks = [];
+    const started = Date.now();
     let loaded = 0;
-
-    if (response.body) {
-      const reader = response.body.getReader();
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        chunks.push(value);
-        loaded += value.byteLength;
-        $('progress-label').textContent = 'Receiving file…';
-        setProgress(loaded, total, startedAt);
-      }
-    } else {
-      const blob = await response.blob();
-      chunks.push(blob);
-      loaded = blob.size;
-      setProgress(loaded, total || blob.size, startedAt);
+    showProgress('Receiving directly from the source…');
+    while (true) {
+      const {done,value} = await reader.read();
+      if (done) break;
+      await writable.write(value);
+      loaded += value.byteLength;
+      updateProgress(loaded,total,started);
     }
-
-    const blob = new Blob(chunks, {
-      type: response.headers.get('content-type') || 'application/octet-stream'
-    });
-    const objectUrl = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = objectUrl;
-    anchor.download = filename;
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-    URL.revokeObjectURL(objectUrl);
-
-    $('progress-label').textContent = 'File ready in your browser downloads';
+    await writable.close();
+    $('progress-label').textContent = 'Saved directly to your device';
     $('progress-value').textContent = '100%';
     $('progress-fill').style.width = '100%';
-    $('progress-bytes').textContent = prettyBytes(blob.size) + ' received';
+    $('progress-bytes').textContent = bytes(loaded) + ' saved';
     $('progress-speed').textContent = '';
-    toast('Your file is ready to save.');
-  } catch (error) {
-    $('progress-label').textContent = 'Download could not be completed';
-    $('progress-value').textContent = 'Error';
-    showError(error instanceof Error ? error.message : 'The download failed. Please try again.');
-  } finally {
-    state.downloadActive = false;
-    $('download-button').classList.remove('is-loading');
-    updateDownloadAvailability();
+    return true;
+  } catch {
+    try { if (writable) await writable.abort(); } catch {}
+    return false;
   }
 }
-
-let toastTimer;
-function toast(message) {
-  const element = $('toast');
-  element.textContent = message;
-  element.classList.add('is-visible');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => element.classList.remove('is-visible'), 3000);
+function startBrowserDownload(url) {
+  const link = document.createElement('a');
+  link.href = url;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  link.style.display = 'none';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
 }
-
-function setMediaType(type) {
-  state.mediaType = type;
-  document.querySelectorAll('.media-type-tab').forEach((button) => {
-    const selected = button.dataset.type === type;
-    button.classList.toggle('is-selected', selected);
-    button.setAttribute('aria-selected', selected ? 'true' : 'false');
-  });
-  populateFormats();
-  populateQuality();
-  updateDownloadAvailability();
+async function recordHistory(format,status) {
+  try {
+    await addHistoryEntry({
+      title:state.info?.title,
+      sourceUrl:state.info?.webpage_url,
+      platform:detectPlatform(state.info?.webpage_url || '') || 'Media',
+      uploader:state.info?.uploader,
+      extension:format.ext,
+      quality:state.mediaType === 'video' ? (format.height ? format.height + 'p' : 'Video') : (format.format_note || 'Audio'),
+      fileSize:format.filesize,
+      status
+    });
+    await refreshHistory();
+  } catch { toast('The download started, but local history could not be saved.'); }
 }
-
+async function downloadFile() {
+  const format = selectedFormat();
+  if (!format || !state.info || !$('permission-check').checked || state.downloadActive) return;
+  clearError();
+  state.downloadActive = true;
+  updateAvailability();
+  $('download-progress').hidden = true;
+  const downloadUrl = format.download_url;
+  const name = filename(state.info.title,format.ext);
+  try {
+    const result = await saveDirectToDevice(downloadUrl,name,state.mediaType);
+    if (result === 'cancelled') return;
+    if (result === true) {
+      await recordHistory(format,'Saved to device');
+      toast('Saved directly to your device.');
+      return;
+    }
+    // Fallback uses browser navigation to the signed URL. The worker issues
+    // a 302 to the source CDN, so MediaVault never receives the file body.
+    startBrowserDownload(downloadUrl);
+    showProgress('Direct source download opened in your browser');
+    $('progress-value').textContent = 'Started';
+    $('progress-fill').style.width = '100%';
+    $('progress-bytes').textContent = 'The source sends the media directly to your browser';
+    $('progress-speed').textContent = '';
+    await recordHistory(format,'Download opened');
+    toast('Your browser opened the source download. The final save is controlled by the browser.');
+  } catch (error) {
+    showError(error instanceof Error ? error.message : 'Could not start this direct download.');
+  } finally {
+    state.downloadActive = false;
+    updateAvailability();
+  }
+}
+async function refreshHistory() {
+  try {
+    const items = await getHistory(25);
+    $('clear-history').disabled = !items.length;
+    $('history-list').innerHTML = items.length ? items.map((item) => {
+      const info = [item.platform,item.quality,item.extension ? String(item.extension).toUpperCase() : '',item.file_size ? bytes(item.file_size) : ''].filter(Boolean).join(' · ');
+      return '<article class="history-row"><div class="history-file-icon">↧</div><div class="history-entry-main"><strong>'
+        + escapeHTML(item.title) + '</strong><span>' + escapeHTML(info) + '</span><small>'
+        + escapeHTML(new Date(Number(item.created_at)).toLocaleString()) + '</small></div><span class="history-status">'
+        + escapeHTML(item.status) + '</span></article>';
+    }).join('') : '<div class="history-empty"><span class="history-empty-icon">↧</span><strong>No recent activity</strong><p>Only activity details are saved in this browser. Media files are never saved here.</p></div>';
+  } catch {
+    $('history-list').innerHTML = '<div class="history-empty"><strong>Local history is unavailable</strong><p>Your browser may block local IndexedDB storage.</p></div>';
+    $('clear-history').disabled = true;
+  }
+}
 function init() {
   $('year').textContent = new Date().getFullYear();
-
-  $('media-url').addEventListener('input', () => {
-    $('clear-url').hidden = !$('media-url').value;
+  $('media-url').addEventListener('input',() => {
+    const value = $('media-url').value;
+    $('clear-url').hidden = !value;
     clearError();
-    const platform = detectPlatform($('media-url').value);
-    $('platform-hint').textContent = platform
-      ? 'Detected platform: ' + platform
-      : 'Supports links from configured public media platforms.';
+    const shortcut = resolveMvShortcut(value);
+    const platform = shortcut?.platform || detectPlatform(value);
+    $('platform-hint').textContent = platform ? (shortcut ? 'MV shortcut detected for ' : 'Detected platform: ') + platform : 'Supports links from configured public media platforms.';
   });
-
-  $('clear-url').addEventListener('click', () => {
-    $('media-url').value = '';
-    $('clear-url').hidden = true;
-    $('media-url').focus();
-    $('result-card').hidden = true;
-    state.info = null;
-    clearError();
+  $('clear-url').addEventListener('click',() => {
+    $('media-url').value = ''; $('clear-url').hidden = true; $('result-card').hidden = true; state.info = null; clearError(); updateAvailability();
   });
-
-  $('paste-url').addEventListener('click', async () => {
+  $('paste-url').addEventListener('click',async () => {
     try {
       const value = await navigator.clipboard.readText();
       if (!value) return toast('Your clipboard is empty.');
-      $('media-url').value = value.trim();
-      $('media-url').dispatchEvent(new Event('input'));
-      $('media-url').focus();
-    } catch {
-      toast('Clipboard access unavailable. Paste with Ctrl+V.');
+      $('media-url').value = value.trim(); $('media-url').dispatchEvent(new Event('input')); $('media-url').focus();
+    } catch { toast('Clipboard unavailable. Paste using Ctrl+V.'); }
+  });
+  $('analyze-form').addEventListener('submit',(event) => { event.preventDefault(); analyze($('media-url').value); });
+  $('permission-check').addEventListener('change',updateAvailability);
+  $('download-button').addEventListener('click',downloadFile);
+  $('quality-select').addEventListener('change',updateEstimate);
+  $('format-select').addEventListener('change',populateQuality);
+  document.querySelectorAll('[data-platform]').forEach((button) => button.addEventListener('click',() => {
+    setPlatform(button.dataset.platform);
+    $('mobile-nav').classList.remove('is-open');
+    $('mobile-menu').setAttribute('aria-expanded','false');
+    if ($('media-url').value.trim()) {
+      const shortcut = resolveMvShortcut($('media-url').value);
+      const platform = shortcut?.platform || detectPlatform($('media-url').value);
+      if (button.dataset.platform === 'all' || platform === button.dataset.platform) analyze($('media-url').value);
     }
-  });
-
-  $('analyze-form').addEventListener('submit', (event) => {
-    event.preventDefault();
-    analyze($('media-url').value);
-  });
-
-  $('permission-check').addEventListener('change', updateDownloadAvailability);
-  $('download-button').addEventListener('click', downloadFile);
-  $('quality-select').addEventListener('change', updateEstimate);
-
-  document.querySelectorAll('[data-platform]').forEach((button) => {
-    button.addEventListener('click', () => {
-      setPlatformContext(button.dataset.platform);
-      $('mobile-nav').classList.remove('is-open');
-      $('mobile-menu').setAttribute('aria-expanded', 'false');
-
-      if ($('media-url').value.trim()) {
-        const detected = detectPlatform($('media-url').value);
-        if (button.dataset.platform === 'all' || detected === button.dataset.platform) {
-          analyze($('media-url').value);
-        }
-      }
-    });
-  });
-
-  document.querySelectorAll('.media-type-tab').forEach((button) => {
-    button.addEventListener('click', () => setMediaType(button.dataset.type));
-  });
-
-  $('mobile-menu').addEventListener('click', () => {
+  }));
+  document.querySelectorAll('.media-type-tab').forEach((button) => button.addEventListener('click',() => setMediaType(button.dataset.type)));
+  $('mobile-menu').addEventListener('click',() => {
     const open = $('mobile-nav').classList.toggle('is-open');
-    $('mobile-menu').setAttribute('aria-expanded', String(open));
+    $('mobile-menu').setAttribute('aria-expanded',String(open));
   });
-
+  $('clear-history').addEventListener('click',async () => {
+    if (!confirm('Clear the activity saved on this device?')) return;
+    try { await clearHistory(); await refreshHistory(); toast('Local history cleared.'); }
+    catch { toast('Could not clear local history.'); }
+  });
   const params = new URLSearchParams(location.search);
-  const shortcut = resolveMvShortcut(location);
+  const shortcut = resolveMvShortcut(location.href);
   const incoming = shortcut?.url || params.get('url');
-
   $('media-url').value = incoming || '';
   $('clear-url').hidden = !incoming;
-
-  if (shortcut) setPlatformContext(shortcut.platform);
-
+  if (shortcut) setPlatform(shortcut.platform);
   if (incoming) {
-    $('platform-hint').textContent = shortcut
-      ? 'MV shortcut recognized. Original ' + shortcut.platform + ' URL reconstructed.'
-      : (detectPlatform(incoming) || 'Media') + ' link received';
-
-    if (shortcut || params.get('autostart') === 'analyze') {
-      history.replaceState({}, '', '/');
-      analyze(incoming);
-    }
+    $('platform-hint').textContent = shortcut ? 'MV shortcut recognized. Original ' + shortcut.platform + ' URL reconstructed.' : (detectPlatform(incoming) || 'Media') + ' link received';
+    if (shortcut || params.get('autostart') === 'analyze') analyze(incoming);
   }
+  isHistoryPersistent().then((ok) => {
+    $('history-storage-note').textContent = ok
+      ? 'SQLite activity history is stored only in this browser using IndexedDB. No video/audio bytes are saved.'
+      : 'History is session-only because persistent browser storage is unavailable.';
+  }).catch(() => { $('history-storage-note').textContent = 'Local history storage is unavailable.'; });
+  refreshHistory();
 }
-
-document.addEventListener('DOMContentLoaded', init);
+document.addEventListener('DOMContentLoaded',init);
