@@ -116,7 +116,6 @@ def extract_info(media_url: str) -> dict:
     return info
 
 
-
 def is_youtube_url(media_url: str) -> bool:
     try:
         host = (urlparse(media_url).hostname or "").lower().rstrip(".")
@@ -150,7 +149,17 @@ def youtube_video_id(media_url: str) -> str | None:
 
 
 def is_youtube_bot_check(error_detail: str) -> bool:
+    """Recognize YouTube's bot-check message across ASCII and Unicode punctuation."""
     message = str(error_detail or "").casefold()
+    # YouTube/yt-dlp may return typographic apostrophes (U+2019/U+2018),
+    # while the marker checks use ASCII. Normalize equivalent quote characters.
+    message = message.translate(str.maketrans({
+        "\u2018": "'",
+        "\u2019": "'",
+        "\u02bc": "'",
+        "\uff07": "'",
+    }))
+    message = re.sub(r"\s+", " ", message).strip()
     return any(marker in message for marker in (
         "sign in to confirm you're not a bot",
         "sign in to confirm you are not a bot",
