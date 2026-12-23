@@ -220,3 +220,18 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+.analysis-notice {
+  margin: 0 20px;
+  padding: 12px 14px;
+  border: 1px solid rgba(27,77,158,.16);
+  border-left: 3px solid var(--mv-blue);
+  border-radius: 5px;
+  color: #42536b;
+  background: var(--mv-blue-soft);
+  font-size: 10px;
+  line-height: 1.65;
+}
+.status-pip-live { background: #5c8c36; }
+@media (max-width: 480px) {
+  .analysis-notice { margin: 0 13px; font-size: 9px; }
+}
