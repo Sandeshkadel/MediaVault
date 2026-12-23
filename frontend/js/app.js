@@ -79,11 +79,11 @@ function populateQuality() {
   const heights = (info.formats || []).map((format) => Number(format.height)).filter(Number.isFinite);
   const maxHeight = Math.max(0, ...heights);
   const choices = [{ value: 'best', label: 'Best available' }];
-  if (state.mediaType === 'video') {
+  if (!previewOnly && state.mediaType === 'video') {
     for (const height of supportedHeightPresets) {
       if (maxHeight >= height) choices.push({ value: height + 'p', label: height + 'p' });
     }
-  } else {
+  } else if (!previewOnly) {
     choices.splice(0, choices.length, { value: 'audio', label: 'Best available audio' });
   }
   select.innerHTML = choices.map((choice) => '<option value="' + choice.value + '">' + choice.label + '</option>').join('');
@@ -277,6 +277,7 @@ function setMediaType(type) {
   });
   populateFormats();
   populateQuality();
+  updateDownloadAvailability();
 }
 function init() {
   $('year').textContent = new Date().getFullYear();

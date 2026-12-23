@@ -1,10 +1,10 @@
 # MediaVault
 
-MediaVault is a clean, responsive media-link analyzer for publicly accessible content that a visitor owns or is authorized to save.
+MediaVault is a responsive media-link analyzer for public media that the visitor owns or is authorized to save.
 
-## Product interface
+## Frontend and hosted API
 
-The frontend is built with **HTML5, CSS3 and vanilla JavaScript**, bundled by Vite. It follows the MediaVault brand palette defined in the product requirements:
+The frontend uses HTML5, CSS3 and vanilla JavaScript, bundled by Vite. It follows the MediaVault brand palette:
 
 - Primary Blue: `#1B4D9E`
 - Brand Red: `#CE2A2D`
@@ -12,17 +12,32 @@ The frontend is built with **HTML5, CSS3 and vanilla JavaScript**, bundled by Vi
 - Near Black: `#1A1A1A`
 - White: `#FFFFFF`
 
-It includes platform context navigation, URL paste/clear controls, automatic analysis when opened with `?url=<encoded-url>&autostart=analyze`, a genuine metadata result card, available quality choices, format selection, estimated source size when supplied, rights acknowledgement, and browser-side transfer progress based on received bytes.
+The Vercel deployment includes a small serverless `POST /api/info` endpoint for public YouTube preview metadata. It uses YouTube's public oEmbed service and does not extract media stream URLs. The hosted endpoint clearly disables the download action until the separate worker is connected.
 
-## Current architecture
+## MV shortcuts
 
-- `frontend/`: static HTML, CSS, vanilla JavaScript and local SVG brand asset.
-- `worker/`: FastAPI + yt-dlp worker with FFmpeg in Docker.
-- `docker-compose.yml`: local worker deployment.
-- `gateway/`: reserved for the separate MV shortcut gateway.
-- Vercel serves the frontend. The worker must be deployed separately to a Docker-capable host.
+The current Vercel domain supports path-based shortcuts:
 
-## Run locally
+```text
+https://mediavault-five.vercel.app/mv/youtube/watch?v=VIDEO_ID
+https://mediavault-five.vercel.app/mv/youtube/VIDEO_ID
+https://mediavault-five.vercel.app/mv/facebook/watch?v=VIDEO_ID
+https://mediavault-five.vercel.app/mv/instagram/reel/POST_ID
+https://mediavault-five.vercel.app/mv/tiktok/@USER/video/VIDEO_ID
+```
+
+The first route is supported now for URL reconstruction and auto-analysis. Only the YouTube preview endpoint is currently connected on Vercel; the other platform routes prefill the original URL and require the worker for analysis.
+
+Proposed branded domains such as `mvyoutube.com`, `mvyoutu.be`, `mvfacebook.com`, `mvfb.watch`, `mvinstagram.com` and `mvtiktok.com` are mapped in the frontend, but do not work on the public internet until each domain is registered, owned, added to Vercel and configured with DNS and HTTPS. Do not use an unowned domain.
+
+## Worker
+
+- `worker/`: FastAPI + yt-dlp + FFmpeg in Docker.
+- `docker-compose.yml`: local worker runtime.
+
+The Docker image includes FFmpeg, the current yt-dlp default extras, yt-dlp-ejs and Deno. The yt-dlp project documents EJS and a supported JavaScript runtime as required for full YouTube support; see its dependency guidance: https://github.com/yt-dlp/yt-dlp#dependencies.
+
+### Run locally
 
 Terminal 1:
 ```bash
@@ -35,34 +50,18 @@ Terminal 2:
 docker compose up -d --build
 ```
 
-The Vite development server proxies `/api` to `http://127.0.0.1:8000`.
+### Complete production connection
 
-## Deploy
+1. Deploy the Docker worker to a Docker-capable host with HTTPS.
+2. Set `FRONTEND_ORIGINS=https://mediavault-five.vercel.app`.
+3. Set `VITE_API_BASE_URL` in the Vercel project to the worker's HTTPS origin.
+4. Redeploy and test analysis and permitted downloads.
 
-1. Deploy the worker from `worker/` to a Docker-capable host with HTTPS.
-2. Configure the worker's `FRONTEND_ORIGINS` to the public MediaVault site origin.
-3. Set `VITE_API_BASE_URL` in Vercel to the worker's HTTPS origin and redeploy the frontend.
-4. Verify `GET /health`, metadata analysis, authorized downloads, CORS and file delivery.
+## Responsible use
 
-## MV domain shortcuts
+Use MediaVault only for media you created, own, or are authorized to save. Respect copyright, privacy, creator download settings and each platform's terms. Do not bypass DRM, authentication, private-account restrictions or paywalls.
 
-The product requirements propose domains such as `mvyoutube.com` and `mvinstagram.com`, but those domains are not confirmed as registered or owned. They are **not enabled** in this repository. Do not advertise them as active or route user traffic through them until ownership, trademark compatibility, DNS, HTTPS certificates and the gateway have been verified.
-
-The required shortcut gateway is a separate hosted component and should use an explicit allowlist of owned hostnames, preserve path/query values via safe URL parsing, validate the destination mapping and redirect only to the configured MediaVault origin. Never implement an arbitrary open redirect.
-
-## Download availability and responsible use
-
-The frontend only presents source-derived metadata and quality presets supported by the current worker. The current worker provides MP4 video output and MP3 audio extraction with best available, 1080p, 720p and 480p video presets where the source supports them. It does not currently provide a Windows desktop client, SQLite download history, a native folder picker, full task cancellation, persistent SSE task progress, or a deployed shortcut gateway.
-
-Use this service only for media you created, own, or are authorized to save, including public-domain or appropriately licensed media. Respect copyright, privacy, creator download settings and each platform's terms. Do not bypass DRM, authentication, private-account restrictions or paywalls.
-
-Advertisements are disabled. The labelled ad areas are reserved layout space only; no ad provider or tracking script is loaded.
-
-## API
-
-- `GET /health`
-- `POST /api/info`
-- `POST /api/download` (requires `rights_acknowledged: true`)
+Advertisements remain disabled. Reserved ad areas do not load an advertising provider.
 
 ## License
 
