@@ -291,31 +291,67 @@ async function recordHistory(format,status) {
 async function downloadFile() {
   const format = selectedFormat();
   if (!format || !state.info || !$('permission-check').checked || state.downloadActive) return;
+
   clearError();
   state.downloadActive = true;
   updateAvailability();
   $('download-progress').hidden = true;
-  const downloadUrl = format.download_url;
+
+  const url = format.download_url;
   const name = filename(state.info.title,format.ext);
-  try {
-    const result = await saveDirectToDevice(downloadUrl,name,state.mediaType);
-    if (result === 'cancelled') return;
-    if (result === true) {
-      await recordHistory(format,'Saved to device');
-      toast('Saved directly to your device.');
-      return;
-    }
-    // Fallback uses browser navigation to the signed URL. The worker issues
-    // a 302 to the source CDN, so MediaVault never receives the file body.
-    startBrowserDownload(downloadUrl);
+  const kind = state.mediaType;
+  const hasSavePicker = typeof window.showSaveFilePicker === 'function';
+
+  // On browsers without a Save dialog API, navigate to the direct-source
+  // ticket synchronously inside the click handler so popup blockers do not
+  // suppress the download. The ticket endpoint only redirects to the CDN.
+  if (!hasSavePicker) {
+    startBrowserDownload(url);
     showProgress('Direct source download opened in your browser');
     $('progress-value').textContent = 'Started';
     $('progress-fill').style.width = '100%';
     $('progress-bytes').textContent = 'The source sends the media directly to your browser';
     $('progress-speed').textContent = '';
     await recordHistory(format,'Download opened');
-    toast('Your browser opened the source download. The final save is controlled by the browser.');
+    state.downloadActive = false;
+    updateAvailability();
+    toast('Your browser opened the source download. The browser controls the final save.');
+    return;
+  }
+
+  // Pre-open a fallback tab while user activation is still available. If the
+  // source allows CORS, the native Save dialog streams CDN bytes directly to
+  // the user's selected file. If not, this tab is redirected to the CDN.
+  const fallbackTab = window.open('about:blank','_blank');
+  try {
+    const result = await saveDirectToDevice(url,name,kind);
+    if (result === 'cancelled') {
+      if (fallbackTab && !fallbackTab.closed) fallbackTab.close();
+      return;
+    }
+    if (result === true) {
+      if (fallbackTab && !fallbackTab.closed) fallbackTab.close();
+      await recordHistory(format,'Saved to device');
+      toast('Saved directly to your device.');
+      return;
+    }
+
+    await recordHistory(format,'Download opened');
+    if (fallbackTab && !fallbackTab.closed) {
+      fallbackTab.opener = null;
+      fallbackTab.location.replace(url);
+      showProgress('Direct source download opened in your browser');
+      $('progress-value').textContent = 'Started';
+      $('progress-fill').style.width = '100%';
+      $('progress-bytes').textContent = 'The source sends the media directly to your browser';
+      $('progress-speed').textContent = '';
+      toast('The source download opened in a new tab.');
+    } else {
+      // Popup was blocked. Navigate this tab only as a last resort.
+      window.location.assign(url);
+    }
   } catch (error) {
+    if (fallbackTab && !fallbackTab.closed) fallbackTab.close();
     showError(error instanceof Error ? error.message : 'Could not start this direct download.');
   } finally {
     state.downloadActive = false;
