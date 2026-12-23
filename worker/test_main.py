@@ -24,6 +24,14 @@ class YouTubeFallbackTests(unittest.TestCase):
     def test_detects_youtube_bot_check_message(self):
         self.assertTrue(main.is_youtube_bot_check("Sign in to confirm you're not a bot. This helps protect our community."))
 
+    def test_detects_smart_apostrophe_youtube_bot_check_message(self):
+        message = "ERROR: [youtube] l5CpJHVFqaE: Sign in to confirm you’re not a bot. This helps protect our community."
+        self.assertTrue(main.is_youtube_bot_check(message))
+
+    def test_detects_other_unicode_apostrophe_variants(self):
+        self.assertTrue(main.is_youtube_bot_check("Sign in to confirm youʼre not a bot."))
+        self.assertTrue(main.is_youtube_bot_check("Sign in to confirm you’re not a bot."))
+
     def test_does_not_classify_unrelated_errors_as_bot_check(self):
         self.assertFalse(main.is_youtube_bot_check("Video unavailable in your country"))
 
@@ -53,17 +61,17 @@ class YouTubeFallbackTests(unittest.TestCase):
     def test_api_returns_preview_when_youtube_blocks_extractor(self, mock_extract, mock_preview):
         mock_extract.side_effect = HTTPException(
             status_code=422,
-            detail="The source could not provide public media information: Sign in to confirm you're not a bot",
+            detail="The source could not provide public media information: ERROR: [youtube] l5CpJHVFqaE: Sign in to confirm you’re not a bot",
         )
         mock_preview.return_value = {
-            "id": "ulRCDLAMybI",
+            "id": "l5CpJHVFqaE",
             "title": "Example public video",
             "uploader": "Example creator",
             "duration": None,
             "thumbnail": None,
             "width": None,
             "height": None,
-            "webpage_url": "https://www.youtube.com/watch?v=ulRCDLAMybI",
+            "webpage_url": "https://www.youtube.com/watch?v=l5CpJHVFqaE",
             "formats": [],
             "download_supported": False,
             "media_stored_on_server": False,
@@ -71,7 +79,7 @@ class YouTubeFallbackTests(unittest.TestCase):
             "download_message": "Preview only. No direct download format is available.",
         }
 
-        response = main.get_media_info(main.LinkRequest(url="https://www.youtube.com/watch?v=ulRCDLAMybI"))
+        response = main.get_media_info(main.LinkRequest(url="https://www.youtube.com/watch?v=l5CpJHVFqaE"))
         body = json.loads(response.body.decode("utf-8"))
 
         self.assertEqual(response.status_code, 200)
