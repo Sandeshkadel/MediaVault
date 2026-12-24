@@ -22,6 +22,6 @@ RUN python -m py_compile main.py test_main.py \
     && python -m unittest -v test_main \
     && rm -f test_main.py
 
-ENV PORT=80
-EXPOSE 80
-CMD ["sh", "-c", "uvicorn main:app --host 0.0.0.0 --port ${PORT:-80} --proxy-headers"]
+ENV PORT=9000
+EXPOSE 9000
+CMD ["sh", "-c", "uvicorn main:app --host 0.0.0.0 --port ${PORT:-9000} --proxy-headers"]
