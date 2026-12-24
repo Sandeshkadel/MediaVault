@@ -7,6 +7,19 @@
     "backend": {
       "root": "worker/",
       "entrypoint": "Dockerfile",
+      "runtime": "container",
+      "bindings": [
+        {
+          "type": "service",
+          "service": "cobalt",
+          "format": "url",
+          "env": "COBALT_API_URL"
+        }
+      ]
+    },
+    "cobalt": {
+      "root": "cobalt/",
+      "entrypoint": "Dockerfile",
       "runtime": "container"
     }
   },
