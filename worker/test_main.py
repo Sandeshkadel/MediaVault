@@ -142,6 +142,26 @@ class CobaltResolverTests(unittest.TestCase):
 
     @patch.dict(os.environ, {"COBALT_API_URL": "http://cobalt.internal:9000/"})
     @patch("main.urlopen")
+    def test_cobalt_redirect_detects_audio_by_extension(self, mock_urlopen):
+        payload = {
+            "status": "redirect",
+            "url": "https://cdn.example.test/audio/track.mp3?token=temporary",
+            "filename": "track.mp3",
+        }
+        response = io.BytesIO(json.dumps(payload).encode("utf-8"))
+        response.status = 200
+        mock_urlopen.return_value.__enter__.return_value = response
+
+        result = main.fetch_cobalt_direct_media("https://soundcloud.com/artist/track")
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result["formats"][0]["kind"], "audio")
+        self.assertEqual(result["formats"][0]["ext"], "mp3")
+        self.assertFalse(result["formats"][0]["has_video"])
+        self.assertTrue(result["formats"][0]["has_audio"])
+
+    @patch.dict(os.environ, {"COBALT_API_URL": "http://cobalt.internal:9000/"})
+    @patch("main.urlopen")
     def test_cobalt_rejects_tunnel_responses_to_preserve_direct_delivery(self, mock_urlopen):
         payload = {
             "status": "tunnel",
