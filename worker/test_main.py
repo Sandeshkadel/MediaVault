@@ -1,11 +1,40 @@
 import io
 import json
+import os
 import unittest
 from unittest.mock import patch
 
 from fastapi import HTTPException
 
 import main
+
+
+COBALT_REDIRECT = {
+    "id": "cobalt-test",
+    "title": "Example Cobalt video",
+    "uploader": "Resolved by Cobalt",
+    "duration": None,
+    "thumbnail": None,
+    "width": None,
+    "height": None,
+    "webpage_url": "https://www.youtube.com/watch?v=l5CpJHVFqaE",
+    "formats": [{
+        "format_id": "cobalt-1",
+        "ext": "mp4",
+        "height": None,
+        "width": None,
+        "filesize": None,
+        "format_note": "Cobalt direct source",
+        "has_video": True,
+        "has_audio": True,
+        "kind": "video",
+        "download_url": "https://cdn.example.test/video.mp4",
+    }],
+    "download_supported": True,
+    "delivery_mode": "direct-to-browser",
+    "media_stored_on_server": False,
+    "analysis_mode": "cobalt-direct-redirect",
+}
 
 
 class YouTubeFallbackTests(unittest.TestCase):
@@ -58,7 +87,7 @@ class YouTubeFallbackTests(unittest.TestCase):
 
     @patch("main.fetch_youtube_oembed_preview")
     @patch("main.extract_info")
-    def test_api_returns_preview_when_youtube_blocks_extractor(self, mock_extract, mock_preview):
+    def test_api_returns_preview_when_both_download_resolvers_decline(self, mock_extract, mock_preview):
         mock_extract.side_effect = HTTPException(
             status_code=422,
             detail="The source could not provide public media information: ERROR: [youtube] l5CpJHVFqaE: Sign in to confirm you’re not a bot",
@@ -79,13 +108,101 @@ class YouTubeFallbackTests(unittest.TestCase):
             "download_message": "Preview only. No direct download format is available.",
         }
 
-        response = main.get_media_info(main.LinkRequest(url="https://www.youtube.com/watch?v=l5CpJHVFqaE"))
+        with patch("main.fetch_cobalt_direct_media", return_value=None):
+            response = main.get_media_info(main.LinkRequest(url="https://www.youtube.com/watch?v=l5CpJHVFqaE"))
         body = json.loads(response.body.decode("utf-8"))
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(body["title"], "Example public video")
         self.assertFalse(body["download_supported"])
         mock_preview.assert_called_once()
+
+
+class CobaltResolverTests(unittest.TestCase):
+    @patch.dict(os.environ, {"COBALT_API_URL": "http://cobalt.internal:9000/"})
+    @patch("main.urlopen")
+    def test_cobalt_redirect_returns_direct_browser_format(self, mock_urlopen):
+        payload = {
+            "status": "redirect",
+            "url": "https://cdn.example.test/path/video.mp4?token=temporary",
+            "filename": "creator-video.mp4",
+        }
+        response = io.BytesIO(json.dumps(payload).encode("utf-8"))
+        response.status = 200
+        mock_urlopen.return_value.__enter__.return_value = response
+
+        result = main.fetch_cobalt_direct_media("https://www.youtube.com/watch?v=l5CpJHVFqaE")
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result["analysis_mode"], "cobalt-direct-redirect")
+        self.assertTrue(result["download_supported"])
+        self.assertFalse(result["media_stored_on_server"])
+        self.assertEqual(result["formats"][0]["download_url"], payload["url"])
+        self.assertEqual(result["formats"][0]["ext"], "mp4")
+
+    @patch.dict(os.environ, {"COBALT_API_URL": "http://cobalt.internal:9000/"})
+    @patch("main.urlopen")
+    def test_cobalt_rejects_tunnel_responses_to_preserve_direct_delivery(self, mock_urlopen):
+        payload = {
+            "status": "tunnel",
+            "url": "http://cobalt.internal:9000/tunnel?id=temporary",
+            "filename": "creator-video.mp4",
+        }
+        response = io.BytesIO(json.dumps(payload).encode("utf-8"))
+        response.status = 200
+        mock_urlopen.return_value.__enter__.return_value = response
+
+        self.assertIsNone(main.fetch_cobalt_direct_media("https://www.youtube.com/watch?v=l5CpJHVFqaE"))
+
+    @patch.dict(os.environ, {"COBALT_API_URL": "http://cobalt.internal:9000/"})
+    @patch("main.urlopen")
+    def test_cobalt_picker_keeps_video_and_audio_but_skips_photos(self, mock_urlopen):
+        payload = {
+            "status": "picker",
+            "picker": [
+                {"type": "photo", "url": "https://cdn.example.test/photo.jpg"},
+                {"type": "video", "url": "https://cdn.example.test/clip.mp4"},
+            ],
+            "audio": "https://cdn.example.test/audio.mp3",
+            "audioFilename": "soundtrack.mp3",
+        }
+        response = io.BytesIO(json.dumps(payload).encode("utf-8"))
+        response.status = 200
+        mock_urlopen.return_value.__enter__.return_value = response
+
+        result = main.fetch_cobalt_direct_media("https://www.instagram.com/reel/AbCdEfGhIjK/")
+
+        self.assertIsNotNone(result)
+        self.assertEqual(len(result["formats"]), 2)
+        self.assertEqual({item["kind"] for item in result["formats"]}, {"video", "audio"})
+        self.assertTrue(all(item["download_url"].startswith("https://") for item in result["formats"]))
+
+    @patch("main.fetch_cobalt_direct_media", return_value=COBALT_REDIRECT)
+    @patch("main.extract_info")
+    def test_api_uses_cobalt_when_primary_extractor_is_blocked(self, mock_extract, mock_cobalt):
+        mock_extract.side_effect = HTTPException(
+            status_code=422,
+            detail="ERROR: [youtube] l5CpJHVFqaE: Sign in to confirm you’re not a bot",
+        )
+
+        response = main.get_media_info(main.LinkRequest(url="https://www.youtube.com/watch?v=l5CpJHVFqaE"))
+        body = json.loads(response.body.decode("utf-8"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(body["analysis_mode"], "cobalt-direct-redirect")
+        self.assertTrue(body["download_supported"])
+        mock_cobalt.assert_called_once()
+
+    @patch("main.fetch_cobalt_direct_media", return_value=COBALT_REDIRECT)
+    @patch("main.extract_info", return_value={"id": "abc123", "title": "No direct format", "formats": []})
+    def test_api_uses_cobalt_when_primary_has_no_supported_single_file_format(self, mock_extract, mock_cobalt):
+        response = main.get_media_info(main.LinkRequest(url="https://www.instagram.com/reel/AbCdEfGhIjK/"))
+        body = json.loads(response.body.decode("utf-8"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(body["analysis_mode"], "cobalt-direct-redirect")
+        self.assertTrue(body["download_supported"])
+        mock_cobalt.assert_called_once()
 
 
 if __name__ == "__main__":
