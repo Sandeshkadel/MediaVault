@@ -8,8 +8,9 @@ import json
 import os
 import re
 import time
+from pathlib import PurePosixPath
 from urllib.error import URLError
-from urllib.parse import parse_qs, urlencode, urlparse
+from urllib.parse import parse_qs, unquote, urlencode, urlparse
 from urllib.request import Request as URLRequest, urlopen
 
 import yt_dlp
@@ -21,6 +22,11 @@ APP_NAME = "MediaVault Direct Resolver"
 TICKET_SECRET = os.getenv("DOWNLOAD_TICKET_SECRET", "")
 TICKET_TTL_SECONDS = 300
 MAX_FORMATS = 80
+COBALT_TIMEOUT_SECONDS = 24
+ALLOWED_MEDIA_EXTENSIONS = {
+    "aac", "flac", "m4a", "m4v", "mkv", "mov", "mp3", "mp4",
+    "mpeg", "mpg", "oga", "ogg", "opus", "ts", "wav", "webm",
+}
 
 ALLOWED_DOMAINS = {
     "youtube.com", "youtu.be", "youtube-nocookie.com",
@@ -38,7 +44,7 @@ ALLOWED_DOMAINS = {
 
 app = FastAPI(
     title=APP_NAME,
-    version="1.3.0",
+    version="1.4.0",
     description=(
         "Metadata-only media resolver. The visitor's browser downloads directly "
         "from the source platform; MediaVault does not download or store media bytes."
@@ -92,6 +98,8 @@ def extractor_options() -> dict:
         "extractor_retries": 2,
         "cachedir": False,
         "nocheckcertificate": False,
+        # curl-cffi is installed as an optional yt-dlp dependency. yt-dlp can
+        # use browser-compatible TLS impersonation on extractors that support it.
     }
 
 
@@ -151,8 +159,6 @@ def youtube_video_id(media_url: str) -> str | None:
 def is_youtube_bot_check(error_detail: str) -> bool:
     """Recognize YouTube's bot-check message across ASCII and Unicode punctuation."""
     message = str(error_detail or "").casefold()
-    # YouTube/yt-dlp may return typographic apostrophes (U+2019/U+2018),
-    # while the marker checks use ASCII. Normalize equivalent quote characters.
     message = message.translate(str.maketrans({
         "\u2018": "'",
         "\u2019": "'",
@@ -167,6 +173,169 @@ def is_youtube_bot_check(error_detail: str) -> bool:
         "confirm you are not a bot",
         "login_required",
     ))
+
+
+def safe_cobalt_download_url(raw_url: object, cobalt_base: str) -> str | None:
+    """Accept only public HTTPS media URLs, never Cobalt's own proxy/tunnel."""
+    if not isinstance(raw_url, str) or len(raw_url) > 8192:
+        return None
+    try:
+        parsed = urlparse(raw_url.strip())
+        port = parsed.port
+    except (TypeError, ValueError):
+        return None
+
+    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+        return None
+    if port not in (None, 443):
+        return None
+
+    host = parsed.hostname.lower().rstrip(".")
+    if host == "localhost" or host.endswith((".local", ".internal", ".localhost")):
+        return None
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        address = None
+    if address is not None and not address.is_global:
+        return None
+
+    # A Cobalt-hosted tunnel would proxy the media through our service. Keep
+    # MediaVault's direct-to-browser contract by accepting external redirects only.
+    try:
+        cobalt_host = (urlparse(cobalt_base).hostname or "").lower().rstrip(".")
+    except Exception:
+        cobalt_host = ""
+    if cobalt_host and host == cobalt_host:
+        return None
+
+    return parsed.geturl()
+
+
+def _media_filename(raw_filename: object, fallback: str) -> tuple[str, str]:
+    value = unquote(str(raw_filename or "")).replace("\\", "/")
+    name = PurePosixPath(value.split("?", 1)[0]).name
+    if not name:
+        name = fallback
+
+    stem, dot, raw_ext = name.rpartition(".")
+    ext = raw_ext.lower() if dot else ""
+    if ext not in ALLOWED_MEDIA_EXTENSIONS:
+        ext = "mp4"
+        stem = name if not dot else (stem or fallback)
+    title = re.sub(r"[\x00-\x1f]+", " ", stem or fallback).strip()
+    title = re.sub(r"\s+", " ", title)[:240] or fallback
+    return title, ext
+
+
+def fetch_cobalt_direct_media(media_url: str) -> dict | None:
+    """
+    Use the private, self-hosted Cobalt service as a secondary extractor.
+
+    Only Cobalt's external redirect URLs are accepted. Cobalt tunnel responses
+    are deliberately rejected so media bytes are never proxied through a server.
+    """
+    cobalt_base = os.getenv("COBALT_API_URL", "").strip()
+    if not cobalt_base:
+        return None
+
+    try:
+        parsed_base = urlparse(cobalt_base)
+        if parsed_base.scheme not in {"http", "https"} or not parsed_base.hostname:
+            return None
+        endpoint = cobalt_base.rstrip("/") + "/"
+        request = URLRequest(
+            endpoint,
+            data=json.dumps({
+                "url": media_url,
+                "videoQuality": "max",
+                "audioFormat": "best",
+                "downloadMode": "auto",
+                "youtubeVideoCodec": "h264",
+                "alwaysProxy": False,
+                "disableMetadata": False,
+            }).encode("utf-8"),
+            headers={
+                "Accept": "application/json",
+                "Content-Type": "application/json",
+                "User-Agent": "MediaVault/1.4",
+            },
+            method="POST",
+        )
+        with urlopen(request, timeout=COBALT_TIMEOUT_SECONDS) as upstream:
+            if getattr(upstream, "status", 200) != 200:
+                return None
+            result = json.loads(upstream.read(1024 * 1024).decode("utf-8"))
+    except (URLError, TimeoutError, OSError, ValueError, json.JSONDecodeError):
+        return None
+
+    if not isinstance(result, dict):
+        return None
+
+    status = result.get("status")
+    raw_formats: list[tuple[str, str, str]] = []
+
+    if status == "redirect":
+        direct_url = safe_cobalt_download_url(result.get("url"), cobalt_base)
+        if direct_url:
+            raw_formats.append(("video", direct_url, str(result.get("filename") or "video.mp4")))
+    elif status == "picker":
+        # Multi-item posts can expose a picker. Keep video/GIF items and ignore
+        # photos because the current MediaVault result UI is for audio/video.
+        for item in result.get("picker") or []:
+            if not isinstance(item, dict) or item.get("type") not in {"video", "gif"}:
+                continue
+            direct_url = safe_cobalt_download_url(item.get("url"), cobalt_base)
+            if direct_url:
+                raw_formats.append((item["type"], direct_url, str(item.get("filename") or "")))
+        audio_url = safe_cobalt_download_url(result.get("audio"), cobalt_base)
+        if audio_url:
+            raw_formats.append(("audio", audio_url, str(result.get("audioFilename") or "audio.mp3")))
+
+    # "tunnel" intentionally isn't accepted: it would stream through Cobalt
+    # instead of sending the visitor directly to the source/CDN.
+    if not raw_formats:
+        return None
+
+    fallback_id = youtube_video_id(media_url) or hashlib.sha256(media_url.encode("utf-8")).hexdigest()[:12]
+    formats = []
+    title = ""
+    for index, (kind, direct_url, filename) in enumerate(raw_formats[:MAX_FORMATS]):
+        item_title, ext = _media_filename(filename, f"media-{index + 1}")
+        if not title:
+            title = item_title
+        formats.append({
+            "format_id": f"cobalt-{index + 1}",
+            "ext": ext,
+            "height": None,
+            "width": None,
+            "filesize": None,
+            "format_note": "Cobalt direct source",
+            "has_video": kind != "audio",
+            "has_audio": kind == "audio" or kind == "video",
+            "kind": "audio" if kind == "audio" else "video",
+            "download_url": direct_url,
+        })
+
+    return {
+        "id": fallback_id,
+        "title": title or "Media",
+        "uploader": "Resolved by Cobalt",
+        "duration": None,
+        "thumbnail": None,
+        "width": None,
+        "height": None,
+        "webpage_url": media_url,
+        "formats": formats,
+        "download_supported": bool(formats),
+        "delivery_mode": "direct-to-browser",
+        "media_stored_on_server": False,
+        "analysis_mode": "cobalt-direct-redirect",
+        "formats_note": (
+            "Cobalt resolved this link. Your browser downloads directly from the external source URL; "
+            "MediaVault and Cobalt do not proxy or store the media."
+        ),
+    }
 
 
 def fetch_youtube_oembed_preview(media_url: str) -> dict | None:
@@ -232,9 +401,9 @@ def fetch_youtube_oembed_preview(media_url: str) -> dict | None:
         "analysis_mode": "youtube-public-oembed-preview",
         "download_message": (
             "YouTube is refusing public video-format extraction from MediaVault's cloud server "
-            "with a bot-verification check. The public title and thumbnail were loaded, but no "
-            "downloadable format is available for this link right now. Open the original video "
-            "on YouTube; MediaVault does not bypass sign-in or bot checks."
+            "with a bot-verification check. Public metadata loaded, but no downloadable format "
+            "is available for this link right now. Open the original video on YouTube; MediaVault "
+            "does not bypass sign-in or bot checks."
         ),
     }
 
@@ -377,14 +546,23 @@ def build_formats(info: dict, media_url: str) -> list[dict]:
     return result[:MAX_FORMATS]
 
 
+def media_response_headers() -> dict:
+    return {
+        "Cache-Control": "no-store",
+        "X-Robots-Tag": "noindex",
+        "Referrer-Policy": "no-referrer",
+    }
+
+
 @app.get("/health")
 def health() -> dict:
     return {
         "status": "ok",
         "service": APP_NAME,
-        "version": "1.3.0",
+        "version": "1.4.0",
         "delivery": "direct-to-browser",
         "media_storage": False,
+        "secondary_resolver": "cobalt" if os.getenv("COBALT_API_URL") else "disabled",
     }
 
 
@@ -400,29 +578,32 @@ def get_media_info(payload: LinkRequest):
     try:
         info = extract_info(media_url)
     except HTTPException as exc:
+        if exc.status_code in {422, 502}:
+            cobalt_result = fetch_cobalt_direct_media(media_url)
+            if cobalt_result:
+                return JSONResponse(cobalt_result, headers=media_response_headers())
+
         if is_youtube_url(media_url) and exc.status_code == 422 and is_youtube_bot_check(str(exc.detail)):
             preview = fetch_youtube_oembed_preview(media_url)
             if preview:
-                return JSONResponse(
-                    preview,
-                    headers={
-                        "Cache-Control": "no-store",
-                        "X-Robots-Tag": "noindex",
-                        "Referrer-Policy": "no-referrer",
-                    },
-                )
+                return JSONResponse(preview, headers=media_response_headers())
             raise HTTPException(
                 status_code=422,
                 detail=(
-                    "YouTube refused both media-format extraction and its public preview metadata "
-                    "from MediaVault's server. This is a YouTube access restriction, not an invalid "
-                    "link. Open the video directly on YouTube or try again later. MediaVault does "
-                    "not request your account cookies or bypass the verification."
+                    "YouTube refused media extraction from both MediaVault's primary resolver and "
+                    "the Cobalt secondary resolver. Public preview metadata was also unavailable. "
+                    "This is a source access restriction, not an invalid link. Open the video directly "
+                    "on YouTube or try again later. MediaVault does not request account cookies or "
+                    "proxy the video through its server."
                 ),
             ) from exc
         raise
 
     formats = build_formats(info, media_url)
+    if not formats:
+        cobalt_result = fetch_cobalt_direct_media(media_url)
+        if cobalt_result:
+            return JSONResponse(cobalt_result, headers=media_response_headers())
 
     response = {
         "id": str(info.get("id") or ""),
@@ -445,18 +626,12 @@ def get_media_info(payload: LinkRequest):
 
     if not formats:
         response["download_message"] = (
-            "The source did not expose a direct, single-file HTTPS format. "
+            "The source did not expose a compatible direct single-file HTTPS format. "
+            "The secondary resolver also did not return an external direct-download URL. "
             "MediaVault does not proxy, merge, or store media files."
         )
 
-    return JSONResponse(
-        response,
-        headers={
-            "Cache-Control": "no-store",
-            "X-Robots-Tag": "noindex",
-            "Referrer-Policy": "no-referrer",
-        },
-    )
+    return JSONResponse(response, headers=media_response_headers())
 
 
 @app.get("/api/download")
@@ -484,13 +659,8 @@ def start_direct_download(ticket: str = Query(min_length=20, max_length=6000)):
             detail="This source format is not available as a direct single-file download.",
         )
 
-    # Redirect only. The browser then downloads from the source CDN directly.
     return RedirectResponse(
         url=direct_url,
         status_code=302,
-        headers={
-            "Cache-Control": "no-store",
-            "Referrer-Policy": "no-referrer",
-            "X-Robots-Tag": "noindex",
-        },
+        headers=media_response_headers(),
     )
