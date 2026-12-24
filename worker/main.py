@@ -27,6 +27,7 @@ ALLOWED_MEDIA_EXTENSIONS = {
     "aac", "flac", "m4a", "m4v", "mkv", "mov", "mp3", "mp4",
     "mpeg", "mpg", "oga", "ogg", "opus", "ts", "wav", "webm",
 }
+AUDIO_MEDIA_EXTENSIONS = {"aac", "flac", "m4a", "mp3", "oga", "ogg", "opus", "wav"}
 
 ALLOWED_DOMAINS = {
     "youtube.com", "youtu.be", "youtube-nocookie.com",
@@ -98,8 +99,10 @@ def extractor_options() -> dict:
         "extractor_retries": 2,
         "cachedir": False,
         "nocheckcertificate": False,
-        # curl-cffi is installed as an optional yt-dlp dependency. yt-dlp can
-        # use browser-compatible TLS impersonation on extractors that support it.
+        # curl-cffi enables Chrome-compatible TLS fingerprints for extractors
+        # where browser impersonation is supported. This is compatibility, not
+        # an authentication or anti-bot bypass.
+        "impersonate": "chrome",
     }
 
 
@@ -212,7 +215,7 @@ def safe_cobalt_download_url(raw_url: object, cobalt_base: str) -> str | None:
     return parsed.geturl()
 
 
-def _media_filename(raw_filename: object, fallback: str) -> tuple[str, str]:
+def _media_filename(raw_filename: object, fallback: str, default_ext: str = "mp4") -> tuple[str, str]:
     value = unquote(str(raw_filename or "")).replace("\\", "/")
     name = PurePosixPath(value.split("?", 1)[0]).name
     if not name:
@@ -221,7 +224,7 @@ def _media_filename(raw_filename: object, fallback: str) -> tuple[str, str]:
     stem, dot, raw_ext = name.rpartition(".")
     ext = raw_ext.lower() if dot else ""
     if ext not in ALLOWED_MEDIA_EXTENSIONS:
-        ext = "mp4"
+        ext = default_ext
         stem = name if not dot else (stem or fallback)
     title = re.sub(r"[\x00-\x1f]+", " ", stem or fallback).strip()
     title = re.sub(r"\s+", " ", title)[:240] or fallback
@@ -251,6 +254,7 @@ def fetch_cobalt_direct_media(media_url: str) -> dict | None:
                 "videoQuality": "max",
                 "audioFormat": "best",
                 "downloadMode": "auto",
+                "localProcessing": "disabled",
                 "youtubeVideoCodec": "h264",
                 "alwaysProxy": False,
                 "disableMetadata": False,
@@ -277,17 +281,21 @@ def fetch_cobalt_direct_media(media_url: str) -> dict | None:
 
     if status == "redirect":
         direct_url = safe_cobalt_download_url(result.get("url"), cobalt_base)
+        filename = str(result.get("filename") or "media.mp4")
+        filename_ext = PurePosixPath(unquote(filename).split("?", 1)[0]).suffix.lower().lstrip(".")
+        kind = "audio" if filename_ext in AUDIO_MEDIA_EXTENSIONS else "video"
         if direct_url:
-            raw_formats.append(("video", direct_url, str(result.get("filename") or "video.mp4")))
+            raw_formats.append((kind, direct_url, filename))
     elif status == "picker":
-        # Multi-item posts can expose a picker. Keep video/GIF items and ignore
-        # photos because the current MediaVault result UI is for audio/video.
-        for item in result.get("picker") or []:
-            if not isinstance(item, dict) or item.get("type") not in {"video", "gif"}:
+        # Cobalt picker responses expose a list of items, not rich filenames.
+        # Keep video items and optional background audio; the current UI has no
+        # photo gallery workflow and deliberately does not proxy tunnel results.
+        for index, item in enumerate(result.get("picker") or [], start=1):
+            if not isinstance(item, dict) or item.get("type") != "video":
                 continue
             direct_url = safe_cobalt_download_url(item.get("url"), cobalt_base)
             if direct_url:
-                raw_formats.append((item["type"], direct_url, str(item.get("filename") or "")))
+                raw_formats.append(("video", direct_url, f"video-{index}.mp4"))
         audio_url = safe_cobalt_download_url(result.get("audio"), cobalt_base)
         if audio_url:
             raw_formats.append(("audio", audio_url, str(result.get("audioFilename") or "audio.mp3")))
@@ -301,7 +309,9 @@ def fetch_cobalt_direct_media(media_url: str) -> dict | None:
     formats = []
     title = ""
     for index, (kind, direct_url, filename) in enumerate(raw_formats[:MAX_FORMATS]):
-        item_title, ext = _media_filename(filename, f"media-{index + 1}")
+        default_ext = "mp3" if kind == "audio" else "mp4"
+        fallback_name = f"audio-{index + 1}.{default_ext}" if kind == "audio" else f"video-{index + 1}.{default_ext}"
+        item_title, ext = _media_filename(filename, fallback_name, default_ext)
         if not title:
             title = item_title
         formats.append({
