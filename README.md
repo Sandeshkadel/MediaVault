@@ -118,9 +118,11 @@ The MediaVault input also accepts a bare shortcut such as `mvyoutube.com/VIDEO_I
 
 ## Multi-platform resolver and YouTube limitations
 
-MediaVault uses yt-dlp first and a private self-hosted Cobalt instance as a secondary resolver. Cobalt's current support matrix includes YouTube, Instagram, TikTok, Facebook, Reddit, Vimeo, Dailymotion, Pinterest, SoundCloud, Twitch clips, X/Twitter and more; individual service capabilities differ. See the [Cobalt support matrix](https://github.com/imputnet/cobalt#supported-services).
+MediaVault uses yt-dlp first and a private self-hosted Cobalt instance as a secondary resolver. Cobalt's current support matrix includes YouTube, Instagram, TikTok, Facebook, Reddit, Vimeo, Dailymotion, Pinterest, SoundCloud, Twitch clips, X/Twitter and more; individual service capabilities differ. See the [Cobalt support matrix](https://github.com/imputnet/cobalt/blob/main/api/README.md#supported-services).
 
 The backend accepts only Cobalt's direct external redirect results. It rejects `tunnel` and `local-processing` results so media is not proxied through MediaVault. Cobalt's public hosted API is not intended for third-party use, so this project self-hosts the upstream API image and keeps it private behind a Vercel service binding.
+
+The Cobalt API image is used unmodified from the upstream project and is licensed under [AGPL-3.0](https://github.com/imputnet/cobalt/blob/main/api/LICENSE); see the upstream source and license for its terms.
 
 YouTube may still refuse requests from cloud-hosted IP addresses. Neither yt-dlp nor Cobalt guarantees extraction for every video, account setting, region, or network. When both resolvers fail, MediaVault attempts a public oEmbed metadata preview and clearly reports that no direct download format is available. MediaVault does not collect Google cookies, rotate proxies or bypass verification.
 
